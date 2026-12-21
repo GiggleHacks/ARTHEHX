@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { QueryProvider } from "@/components/query-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { VersionBadge } from "@/components/version-badge";
 import { APP_CONFIG } from "@/config/app-config";
 import { fontVars } from "@/lib/fonts/registry";
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             >
               {children}
               <Toaster />
+              <VersionBadge />
             </PreferencesStoreProvider>
           </TooltipProvider>
         </QueryProvider>

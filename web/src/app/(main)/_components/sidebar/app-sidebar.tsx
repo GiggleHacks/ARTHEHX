@@ -13,6 +13,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { AsciiLogo } from "@/components/ascii-logo";
 import { APP_CONFIG } from "@/config/app-config";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
@@ -42,12 +43,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenuItem>
             <SidebarMenuButton asChild>
               <Link prefetch={false} href="/function/tasks">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <picture className="contents">
-                  <source srcSet="/logo.webp" type="image/webp" />
-                  <img src="/logo.png" alt="ARTEX" width={40} height={40} className="shrink-0" />
-                </picture>
-                <span className="font-semibold text-base">{APP_CONFIG.name}</span>
+                {/* The wordmark spells the name already, so the label is only rendered open. */}
+                <AsciiLogo className="hidden text-[5.5px] group-data-[collapsible=icon]:block" compact />
+                <AsciiLogo className="text-[5.5px] text-sidebar-foreground group-data-[collapsible=icon]:hidden" />
+                <span className="font-semibold text-base group-data-[collapsible=icon]:hidden">{APP_CONFIG.name}</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
