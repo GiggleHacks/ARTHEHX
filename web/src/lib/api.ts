@@ -66,9 +66,7 @@ import type {
   JudgeConfig,
   JudgeUsage,
   LLMHealthIssue,
-  LLMModelDeprecation,
   LLMModelLimits,
-  LLMModelReasoning,
   LLMPoolStatus,
   LLMProfile,
   LLMRecordDetail,
@@ -80,10 +78,12 @@ import type {
   MCPTool,
   MissingSkill,
   ModelTokenStat,
+  NewSevereFinding,
   NotificationChannel,
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  PendingScopeTask,
   PromptVar,
   PromptVersion,
   SessionTokenUsage,
@@ -836,6 +836,10 @@ export const api = {
     const qs = p.toString();
     return get<Finding[]>(`/exploration/findings${qs ? `?${qs}` : ""}`).then(arr);
   },
+  // High/critical findings recorded after id; the global alert plays a sound on
+  // each new one wherever the operator is.
+  findingsWatch: (since: number) =>
+    get<{ findings: NewSevereFinding[] }>(`/exploration/findings/watch?since=${since}`).then((r) => arr(r.findings)),
   findingsPage: (q: FindingQuery) => {
     const p = findingFilterParams(q);
     p.set("page", String(q.page));
@@ -1729,6 +1733,11 @@ export const api = {
   // No body: the server derives the rule from the stored request, which stays pending.
   interceptAlwaysAllow: (id: number) =>
     post<{ rule: InterceptRule; created: boolean }>(`/intercept/pending/${id}/always-allow`),
+  // Tasks holding scope rows nobody approved yet; they grant no egress until then.
+  scopePending: () => get<{ tasks: PendingScopeTask[] }>("/scope/pending").then((r) => arr(r.tasks)),
+  // Approves every waiting scope row of one task in a click (operator add path).
+  approvePendingScope: (taskId: string) =>
+    post<{ approved: number; failed: string[] }>(`/tasks/${encodeURIComponent(taskId)}/scope/approve-pending`),
   interceptExecution: (id: number, conversationId?: number) =>
     get<import("@/lib/types").InterceptExecution>(
       `/intercept/history/${id}/execution${conversationId ? `?conversation=${conversationId}` : ""}`,

@@ -1108,6 +1108,8 @@ export interface Settings {
   // ("skipped": there is no browser row). The flag is saved either way.
   browser_sync?: "ok" | "failed" | "skipped";
   agent_traffic_binding: boolean; // agents auto-bind traffic evidence, on by default; does not affect manual binding
+  /** "Approve everything, from now on": the platform accepts each approval ask itself. */
+  auto_approve: boolean;
   llm_record: boolean; // LLM recording switch (off by default); when off no LLM calls are recorded
   // Web search. brave_key_set / tavily_key_set / keenable_key_set reflect whether a key is stored
   // (the values are never returned). On PUT, send the corresponding field to set/clear.
@@ -1273,6 +1275,23 @@ export interface LLMHealthIssue {
 }
 
 /** Model catalog annotations: a retired id and the reasoning levels it offers. */
+/** One task holding scope rows nobody approved yet (GET /api/scope/pending). */
+export interface PendingScopeTask {
+  task_id: number;
+  name: string;
+  count: number;
+  samples: string[];
+}
+
+/** A high/critical finding reported after a cursor (GET /api/exploration/findings/watch). */
+export interface NewSevereFinding {
+  id: number;
+  task_id: number;
+  name: string;
+  severity: "high" | "critical";
+  created_at: string;
+}
+
 export interface LLMModelDeprecation {
   removes_at?: string;
   replacement?: string;

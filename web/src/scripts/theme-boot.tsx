@@ -63,6 +63,12 @@ export function ThemeBootScript() {
             value = readCookie(key);
           }
 
+          // A cookie can expire or be evicted while the choice itself is still the
+          // operator's: fall back to the local copy before the default.
+          if (!value) {
+            value = readLocal(key);
+          }
+
           if (!value || typeof value !== "string") {
             return fallback;
           }

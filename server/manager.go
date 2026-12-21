@@ -357,6 +357,9 @@ func (m *Manager) notifyTerminal(taskID string) {
 const (
 	settingTrafficCapture      = "traffic_capture"
 	settingAgentTrafficBinding = "agent_traffic_binding"
+	// settingAutoApprove is "approve everything, from now on": the interceptor
+	// accepts each new ask itself, decided by auto, instead of waiting for a click.
+	settingAutoApprove = "auto_approve"
 	settingWebSearchOn         = "web_search_enabled"
 	settingWebSearchBackend    = "web_search_backend"
 	settingBraveKey            = "brave_search_api_key"
@@ -564,6 +567,8 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// approval is name-only.
 	m.interceptor.SetUpstreamProxyCheck(func() bool { return m.ProxyAddr() != "" })
 	m.interceptor.SetToolProxyCheck(m.toolUsesProxy)
+	// "Approve everything, from now on": read live from the setting on every ask.
+	m.interceptor.SetAutoApprove(func() bool { return pg.GetBool(settingAutoApprove, false) })
 	// The platform's own endpoints need no target approval.
 	m.interceptor.SetDerivedExemptions(m.targetGateEndpoints)
 	// Platform endpoints exempt only for worker commands (e.g. configured ADB
@@ -743,8 +748,33 @@ func (m *Manager) SetLLMRecordEnabled(on bool) error {
 	return nil
 }
 
-// NoaCompactionEnabled reports whether the experimental noa context-compression
-// mechanism is on (off by default; settings.noa_compaction). Read per agent run via the
+// SetAutoApprove persists and applies "approve everything, from now on". Turning
+// it on also drains what is already waiting, so the queue does not sit there behind
+// a mode that would have accepted it. The drain runs in the background: each row
+// takes the normal decision path (a target name is resolved and pinned), and one
+// row failing leaves the others alone.
+func (m *Manager) SetAutoApprove(on bool) error {
+	if err := m.pg.SetBool(settingAutoApprove, on); err != nil {
+		return err
+	}
+	if !on {
+		return nil
+	}
+	pending, err := m.pg.ListPendingIntercepts()
+	if err != nil || len(pending) == 0 {
+		return nil
+	}
+	go func() {
+		for _, p := range pending {
+			if err := m.interceptor.AutoApprove(p.ID); err != nil {
+				log.Printf("[intercept] auto-approve #%d: %v", p.ID, err)
+			}
+		}
+	}()
+	return nil
+}
+
+// NoaCompactionEnabled reports whether the experimental noa context-compression// mechanism is on (off by default; settings.noa_compaction). Read per agent run via the
 // injected resolver, so a toggle takes effect on the next run without rebuild.
 func (m *Manager) NoaCompactionEnabled() bool {
 	return m.pg.GetBool(settingNoaCompaction, false)

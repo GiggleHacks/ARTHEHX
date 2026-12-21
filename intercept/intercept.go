@@ -405,6 +405,10 @@ type Interceptor struct {
 	// use this process has logged.
 	targets  targetStore
 	resolve  *resolveCache
+	// autoApprove reports whether "approve everything, from now on" is on (nil =
+	// off). Read live, so switching it applies to asks already waiting. Injected
+	// by the server layer. See SetAutoApprove.
+	autoApprove func() bool
 	firstUse sync.Map
 	// dial is the base dialer of PinnedDialer: every connection it lets through
 	// is opened here. See SetBaseDialer.
@@ -436,6 +440,30 @@ func (i *Interceptor) SetReviewer(r Reviewer) {
 	i.mu.Lock()
 	i.reviewer = r
 	i.mu.Unlock()
+}
+
+// SetAutoApprove installs the function that reports whether the operator let the
+// platform approve on their behalf ("approve everything, from now on"). It is read
+// live on every ask and on every poll of a waiting one, so switching it applies at
+// once. Passing nil turns it off.
+func (i *Interceptor) SetAutoApprove(f func() bool) {
+	i.mu.Lock()
+	i.autoApprove = f
+	i.mu.Unlock()
+}
+
+func (i *Interceptor) autoApproveOn() bool {
+	i.mu.RLock()
+	f := i.autoApprove
+	i.mu.RUnlock()
+	return f != nil && f()
+}
+
+// autoApproveWired reports whether a callback is installed at all.
+func (i *Interceptor) autoApproveWired() bool {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.autoApprove != nil
 }
 
 // SetCompleter installs the closed-question judge callback. Passing nil disables it.
@@ -1293,6 +1321,19 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 			turboPoll = poll.C
 		}
 	}
+	// "Approve everything, from now on": the same for every ask, of any task and
+	// any conversation, human-only included — the operator asked for all of them to
+	// be taken, so this is tried first and is also polled while it stays on.
+	var autoPoll <-chan time.Time
+	if i.autoApproveWired() {
+		if i.autoApproveOn() && i.autoAccept(pendingID) == nil {
+			return true
+		}
+		poll := time.NewTicker(targetPollInterval)
+		defer poll.Stop()
+		autoPoll = poll.C
+	}
+
 
 	// timeout stays nil without a rule timeout: the wait then lasts until the
 	// user decides or the worker stops.
@@ -1312,6 +1353,10 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 			return allowed
 		case <-turboPoll:
 			if turbo() && i.turboAccept(pendingID) == nil {
+				return true
+			}
+		case <-autoPoll:
+			if i.autoApproveOn() && i.autoAccept(pendingID) == nil {
 				return true
 			}
 		case <-timeout:
@@ -1353,7 +1398,23 @@ var ErrTargetAddressBlocked = errors.New("the approved name resolves to an addre
 // both values go to the pin: a decision is the only thing that creates a pin,
 // a human one here, an automatic one in turboAccept.
 func (i *Interceptor) Decide(pendingID int64, allowed bool, approver, remoteAddr string) error {
-	return i.decide(pendingID, allowed, false, approver, remoteAddr)
+	return i.decide(pendingID, allowed, "human", approver, remoteAddr)
+}
+
+// autoAccept accepts one pending request on the operator's behalf, under the
+// "approve everything, from now on" mode. It takes the human decision path, so a
+// target request raised by name is still resolved and its addresses still meet the
+// block rules before anything is pinned; only the actor differs, which the row
+// records as decided by auto. Unlike turboAccept it needs no task and accepts a
+// human-only ask too: the operator asked for every approval to be taken.
+func (i *Interceptor) autoAccept(pendingID int64) error {
+	return i.decide(pendingID, true, "auto", "auto-approve", "")
+}
+
+// AutoApprove accepts one pending request as the auto-approve mode. Exported for
+// the queue that is drained when the mode is switched on.
+func (i *Interceptor) AutoApprove(pendingID int64) error {
+	return i.autoAccept(pendingID)
 }
 
 // turboAccept accepts one pending request of a task in Turbo mode. It takes
@@ -1376,12 +1437,15 @@ func (i *Interceptor) turboAccept(pendingID int64) error {
 	if !covers {
 		return db.ErrTurboNotApplied
 	}
-	return i.decide(pendingID, true, true, "", "")
+	return i.decide(pendingID, true, "turbo", "", "")
 }
 
-// decide is Decide and turboAccept: one decision on one pending request, by a
-// human (approver, remoteAddr) or, with turbo set, by Turbo, which only allows.
-func (i *Interceptor) decide(pendingID int64, allowed, turbo bool, approver, remoteAddr string) error {
+// decide is Decide, turboAccept and autoAccept: one decision on one pending
+// request, by a human (approver, remoteAddr), by Turbo or by the auto-approve mode.
+// Only Turbo is refused for a request its mode does not cover; that check is
+// TurboCovers, done by the caller.
+func (i *Interceptor) decide(pendingID int64, allowed bool, actor, approver, remoteAddr string) error {
+	turbo := actor == "turbo"
 	status := "denied"
 	if allowed {
 		status = "allowed"
@@ -1389,6 +1453,12 @@ func (i *Interceptor) decide(pendingID int64, allowed, turbo bool, approver, rem
 	action, reason := "deny", "user rejected execution"
 	if allowed {
 		action, reason = "allow", "user approved execution"
+		switch actor {
+		case "auto":
+			action, reason = "allow", "auto-approved (approve everything mode)"
+		case "turbo":
+			action, reason = "allow", "approved by turbo mode"
+		}
 	}
 	targetKey, err := i.db.TargetRequestKey(pendingID)
 	if err != nil {
@@ -1410,7 +1480,7 @@ func (i *Interceptor) decide(pendingID int64, allowed, turbo bool, approver, rem
 	} else if turbo {
 		resolved, err = i.db.ResolveInterceptTurbo(pendingID)
 	} else {
-		resolved, err = i.db.ResolveInterceptBy(pendingID, status, action, reason, "human", approver, remoteAddr)
+		resolved, err = i.db.ResolveInterceptBy(pendingID, status, action, reason, actor, approver, remoteAddr)
 	}
 	if errors.Is(err, db.ErrTargetGateDisabled) {
 		// The click was turned into a system denial (no pin, no approver):

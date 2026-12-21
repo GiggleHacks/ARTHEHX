@@ -339,7 +339,9 @@ export function LayoutControls({
               <p className="text-muted-foreground text-xs">{t("Played when a finding is recorded.")}</p>
             </div>
 
-            <Button type="button" size="sm" variant="outline" className="w-full text-xs" onClick={handleRestore}>              {t("Restore Defaults")}
+            <Button type="button" size="sm" variant="outline" className="w-full text-xs" onClick={handleRestore}>
+              {" "}
+              {t("Restore Defaults")}
             </Button>
           </div>
           {version && (

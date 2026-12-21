@@ -72,7 +72,10 @@ export default function SetupPage() {
           <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
-          <div className="relative flex flex-col items-center gap-1 text-white"><span className="font-semibold text-3xl tracking-tight">ArtHEHx</span><span className="font-mono text-white/70 text-xs">{label}</span></div>
+          <div className="relative flex flex-col items-center gap-1 text-white">
+            <span className="font-semibold text-3xl tracking-tight">ArtHEHx</span>
+            <span className="font-mono text-white/70 text-xs">{label}</span>
+          </div>
         </div>
       </div>
 

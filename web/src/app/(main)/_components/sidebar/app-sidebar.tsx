@@ -35,7 +35,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   const variant = isSynced ? sidebarVariant : props.variant;
   const collapsible = isSynced ? sidebarCollapsible : props.collapsible;
-  const { label } = useAppVersion();
+  const { label, revision } = useAppVersion();
 
   return (
     <Sidebar {...props} variant={variant} collapsible={collapsible}>
@@ -43,12 +43,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild>
-              <Link prefetch={false} href="/function/tasks">
+              <Link prefetch={false} href="/function/tasks" className="items-start">
                 {/* Collapsed to icons, the wordmark keeps only its initial. */}
                 <span className="hidden font-semibold text-base group-data-[collapsible=icon]:block">A</span>
-                <span className="font-semibold text-base group-data-[collapsible=icon]:hidden">{APP_CONFIG.name}</span>
-                <span className="font-mono text-[10px] text-muted-foreground group-data-[collapsible=icon]:hidden">
-                  {label}
+                <span className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
+                  <span className="font-semibold text-base leading-tight">{APP_CONFIG.name}</span>
+                  {/* The running version, directly under the name: the first thing
+                      to read when reporting a problem. */}
+                  <span className="truncate font-mono text-[10px] text-muted-foreground leading-tight">
+                    {label}
+                    {revision ? ` · ${revision}` : ""}
+                  </span>
                 </span>
               </Link>
             </SidebarMenuButton>

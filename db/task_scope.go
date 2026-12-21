@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -661,6 +662,86 @@ WHERE ts.task_id=$1 ORDER BY ts.id`, taskID)
 		var t TaskScope
 		var cid int64
 		if err := rows.Scan(&t.ID, &t.Kind, &cid, &t.CompanyName, &t.Domain, &t.Net, &t.Value, &t.Source, &t.Reason, &t.Expanded, &t.ApprovedByOperator); err != nil {
+			return nil, err
+		}
+		t.TaskID = taskID
+		if cid > 0 {
+			t.CompanyID = &cid
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// PendingScopeTask is one task holding scope rows an operator has not approved
+// yet: they grant no egress until promoted, so they are worth showing outside the
+// task page.
+type PendingScopeTask struct {
+	TaskID  int64    `json:"task_id"`
+	Name    string   `json:"name"`
+	Count   int      `json:"count"`
+	Samples []string `json:"samples"`
+}
+
+// approvableScopeKinds are the kinds that open worker egress; icp, keyword and app
+// rows never do, so approving one would only hide the row.
+const approvableScopeKinds = `('company','root_domain','subdomain','ip','cidr')`
+
+// PendingScopeTasks lists, per live task, how many egress scope rows still await
+// an operator, with a few labels for the alert. Newest task first.
+func (s *AssetStore) PendingScopeTasks(sampleLimit int) ([]PendingScopeTask, error) {
+	if sampleLimit <= 0 {
+		sampleLimit = 3
+	}
+	rows, err := s.scopeQuerier().Query(`
+SELECT ts.task_id, COALESCE(t.name,''),
+       (SELECT count(*) FROM task_scope p
+         WHERE p.task_id=ts.task_id AND NOT p.approved_by_operator AND p.kind IN `+approvableScopeKinds+`),
+       COALESCE(json_agg(DISTINCT COALESCE(ts.domain, host(ts.net), ts.value, 'company '||COALESCE(ts.company_id,0)))::text, '[]')
+FROM task_scope ts
+JOIN tasks t ON t.id=ts.task_id AND t.deleted_at IS NULL
+WHERE NOT ts.approved_by_operator AND ts.kind IN `+approvableScopeKinds+`
+GROUP BY ts.task_id, t.name
+ORDER BY ts.task_id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PendingScopeTask{}
+	for rows.Next() {
+		var p PendingScopeTask
+		var samples string
+		if err := rows.Scan(&p.TaskID, &p.Name, &p.Count, &samples); err != nil {
+			return nil, err
+		}
+		// Postgres arrays come back as text over database/sql; the queries here use
+		// JSON text and unmarshal instead, as the pin store does.
+		_ = json.Unmarshal([]byte(samples), &p.Samples)
+		if len(p.Samples) > sampleLimit {
+			p.Samples = p.Samples[:sampleLimit]
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PendingScopeRows lists the unapproved egress scope rows of one task, for a
+// one-click "approve all" that reuses the operator add path.
+func (s *AssetStore) PendingScopeRows(taskID int64) ([]TaskScope, error) {
+	rows, err := s.scopeQuerier().Query(`
+SELECT ts.id, ts.kind, COALESCE(ts.company_id,0), COALESCE(ts.domain,''), COALESCE(ts.net::text,'')
+FROM task_scope ts
+WHERE ts.task_id=$1 AND NOT ts.approved_by_operator AND ts.kind IN `+approvableScopeKinds+`
+ORDER BY ts.id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TaskScope{}
+	for rows.Next() {
+		var t TaskScope
+		var cid int64
+		if err := rows.Scan(&t.ID, &t.Kind, &cid, &t.Domain, &t.Net); err != nil {
 			return nil, err
 		}
 		t.TaskID = taskID

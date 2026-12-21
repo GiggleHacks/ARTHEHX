@@ -13,7 +13,7 @@ import {
 } from "@/lib/preferences/layout";
 import { readPreferenceAttribute } from "@/lib/preferences/layout-utils";
 import { THEME_MODE_VALUES, THEME_PRESET_VALUES } from "@/lib/preferences/theme";
-import { applyThemeMode, subscribeToSystemTheme } from "@/lib/preferences/theme-utils";
+import { applyThemeMode, applyThemePreset, subscribeToSystemTheme } from "@/lib/preferences/theme-utils";
 
 import { createPreferencesStore, type PreferencesState } from "./preferences-store";
 
@@ -72,6 +72,9 @@ export const PreferencesStoreProvider = ({
   useEffect(() => {
     const domState = readDomState(store.getState());
     store.setState({ ...domState, isSynced: true });
+    // The prerendered markup carries the defaults; the attribute the operator chose
+    // is put back before anything else, so a reload keeps the preset.
+    applyThemePreset(domState.themePreset);
     let unsubscribeMedia: (() => void) | undefined;
 
     const applyFromMode = (mode: PreferencesState["themeMode"]) => {

@@ -16,28 +16,37 @@ export function useAppVersion() {
   const [server, setServer] = useState<{ version: string; commit: string; builtAt: string } | null>(null);
 
   useEffect(() => {
+    // Refetched on navigation on purpose: the login and setup pages mount without a
+    // session, and the signed-in build identity only appears on the next page.
+    void pathname;
     api
       .health()
       .then((h) =>
         setServer(
           h.version
-            ? { version: h.version, commit: (h.build?.commit ?? "").trim(), builtAt: (h.build?.build_time ?? "").trim() }
+            ? {
+                version: h.version,
+                commit: (h.build?.commit ?? "").trim(),
+                builtAt: (h.build?.build_time ?? "").trim(),
+              }
             : null,
         ),
       )
       .catch(() => undefined);
   }, [pathname]);
 
-  const version = server?.version ?? APP_CONFIG.version;
+  // A build without a version tag ("dev", or no server answer yet) still has the
+  // frontend's own version: the operator always sees a number, never a blank.
+  const version = server?.version && server.version !== "dev" ? server.version : APP_CONFIG.version;
   const commitShort = (server?.commit ?? "").slice(0, 7);
   return {
     version,
     label: /^v?\d+\.\d+/.test(version) ? `v${version.replace(/^v(?=\d)/, "")}` : version,
-    // A build without a version tag reports the commit as its version already;
-    // repeating it would print the same hash twice.
+    // The source revision matters most on a build whose version is not a number.
     revision: commitShort && commitShort !== version ? commitShort : "",
     title: [
       version,
+      server?.version === "dev" ? "dev build" : "",
       server?.commit ? `commit ${server.commit}` : "",
       server?.builtAt ? `built ${server.builtAt}` : "",
     ]

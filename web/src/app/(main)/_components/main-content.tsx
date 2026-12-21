@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 
 import { X } from "lucide-react";
 
+import { ApprovalAlert } from "@/components/approval-alert";
+import { SevereFindingAlert } from "@/components/severe-finding-alert";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { APP_CONFIG } from "@/config/app-config";
@@ -38,7 +40,7 @@ const UPDATE_DISMISSED_KEY = "artex-update-dismissed";
 
 export function MainContent({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { label } = useAppVersion();
+  const { label, revision, title } = useAppVersion();
   // Only set when the backend has the opt-in update check on (ARTEX_UPDATE_CHECK) and found a newer release.
   const [latest, setLatest] = useState("");
   // Set when the server started with agent isolation degraded (server/isolation.go): the self-test failure.
@@ -61,7 +63,7 @@ export function MainContent({ children }: { children: ReactNode }) {
       <div
         role="alert"
         title={degraded}
-        className="flex shrink-0 items-center justify-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-1 text-destructive text-xs"
+        className="flex shrink-0 items-center justify-center gap-2 border-destructive/40 border-b bg-destructive/10 px-4 py-1 text-destructive text-xs"
       >
         {t(
           "Agent isolation is degraded: agent shells, tools and file tools run with the server's identity and may read its keys, config and database credentials.",
@@ -95,6 +97,8 @@ export function MainContent({ children }: { children: ReactNode }) {
         <TargetGatePostureBanner />
         {updateBanner}
         {children}
+        <ApprovalAlert />
+        <SevereFindingAlert />
       </>
     );
   }
@@ -115,8 +119,9 @@ export function MainContent({ children }: { children: ReactNode }) {
             <SidebarTrigger className="-ml-1" />
             {/* Version at the top left, always: the running revision is the first
                 thing to read when reporting a problem. */}
-            <span className="hidden max-w-40 truncate font-mono text-muted-foreground text-xs sm:inline">
+            <span className="hidden max-w-40 truncate font-mono text-muted-foreground text-xs sm:inline" title={title}>
               {APP_CONFIG.name} {label}
+              {revision ? ` · ${revision}` : ""}
             </span>
             <Separator
               orientation="vertical"
@@ -129,6 +134,8 @@ export function MainContent({ children }: { children: ReactNode }) {
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
         {children}
       </div>
+      <ApprovalAlert />
+      <SevereFindingAlert />
     </>
   );
 }

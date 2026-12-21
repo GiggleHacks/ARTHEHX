@@ -5,6 +5,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2Icon, PlugZapIcon, PowerIcon, Trash2Icon, UploadIcon } from "lucide-react";
 
+import { CountryFlag } from "@/components/country-flag";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -99,7 +100,8 @@ export default function VpnPage() {
           <div className="flex items-center gap-2 text-sm">
             <span className={cn("size-2 rounded-full", connected ? "bg-green-500" : "bg-muted-foreground/40")} />
             {connected ? (
-              <span>
+              <span className="flex items-center gap-2">
+                {st?.profile && <CountryFlag name={st.profile} />}
                 {t("Connected to {profile}", { profile: st?.profile ?? "" })}
                 {st?.exit_ip && <span className="ml-2 font-mono text-muted-foreground">{st.exit_ip}</span>}
               </span>
@@ -120,13 +122,13 @@ export default function VpnPage() {
           </div>
         </div>
         <p className="mt-2 text-muted-foreground text-xs">
-          {t("Kill switch: with the tunnel up, anything that would bypass it is dropped, so a dropped VPN leaks nothing.")}
+          {t(
+            "Kill switch: with the tunnel up, anything that would bypass it is dropped, so a dropped VPN leaks nothing.",
+          )}
         </p>
         {st?.last_error && <p className="mt-2 text-destructive text-xs">{st.last_error}</p>}
         {st?.host_ip && (
-          <p className="mt-1 text-muted-foreground text-xs">
-            {t("Host address: {ip}", { ip: st.host_ip })}
-          </p>
+          <p className="mt-1 text-muted-foreground text-xs">{t("Host address: {ip}", { ip: st.host_ip })}</p>
         )}
       </div>
 
@@ -166,27 +168,28 @@ export default function VpnPage() {
       {error && <p className="text-destructive text-sm">{error}</p>}
 
       <div className="divide-y rounded-lg border">
-        {list.length === 0 && (
-          <p className="p-4 text-muted-foreground text-sm">{t("No VPN config yet.")}</p>
-        )}
+        {list.length === 0 && <p className="p-4 text-muted-foreground text-sm">{t("No VPN config yet.")}</p>}
         {list.map((name) => {
           const res = results[name];
           const busy = testing === name;
           return (
             <div key={name} className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="min-w-0">
-                <p className="truncate font-mono text-sm">{name}</p>
-                <p className="text-muted-foreground text-xs">
-                  {res === undefined ? (
-                    t("Not tested yet")
-                  ) : res.ok ? (
-                    <span className="text-green-600 dark:text-green-500">
-                      {t("Exit {ip} · {ms}ms", { ip: res.exit_ip ?? "?", ms: res.latency_ms ?? "?" })}
-                    </span>
-                  ) : (
-                    <span className="text-destructive">{res.error}</span>
-                  )}
-                </p>
+              <div className="flex min-w-0 items-center gap-2">
+                <CountryFlag name={name} />
+                <div className="min-w-0">
+                  <p className="truncate font-mono text-sm">{name}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {res === undefined ? (
+                      t("Not tested yet")
+                    ) : res.ok ? (
+                      <span className="text-green-600 dark:text-green-500">
+                        {t("Exit {ip} · {ms}ms", { ip: res.exit_ip ?? "?", ms: res.latency_ms ?? "?" })}
+                      </span>
+                    ) : (
+                      <span className="text-destructive">{res.error}</span>
+                    )}
+                  </p>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={() => void test(name)} disabled={busy}>

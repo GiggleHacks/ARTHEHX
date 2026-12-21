@@ -96,10 +96,7 @@ test("phase frames carry the tool and the live token count", () => {
 });
 
 test("the run's end and the persisted rows clear the draft", () => {
-  const running = reduce([
-    { type: "streamOpened", phase: "thinking", thinking: "x" },
-    { type: "streamEnded" },
-  ]);
+  const running = reduce([{ type: "streamOpened", phase: "thinking", thinking: "x" }, { type: "streamEnded" }]);
   assert.ok(running.transcript.stream, "the draft survives until the rows land");
   const stopped = chatViewReducer(running, { type: "messagesPolled", items: [act(9, "result")], running: false });
   assert.equal(stopped.transcript.stream, null);

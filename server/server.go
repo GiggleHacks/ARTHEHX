@@ -997,6 +997,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/workspace/upload", perm.Authenticated, s.wsUpload)
 	s.handle(mux, "GET /api/tasks/{id}/scope", perm.Authenticated, s.taskScopeList)
 	s.handle(mux, "POST /api/tasks/{id}/scope", perm.Authenticated, s.taskScopeAdd)
+	s.handle(mux, "POST /api/tasks/{id}/scope/approve-pending", perm.Authenticated, s.taskScopeApprovePending)
+	s.handle(mux, "GET /api/scope/pending", perm.Authenticated, s.scopePendingSummary)
 	s.handle(mux, "DELETE /api/tasks/{id}/scope/{sid}", perm.Authenticated, s.taskScopeDelete)
 	s.handle(mux, "GET /api/tasks/{id}/goals", perm.Authenticated, s.listGoals)                       // goal management: list all goals of this task
 	s.handle(mux, "POST /api/tasks/{id}/goals", perm.Authenticated, s.addGoal)                        // goal management: human-added goal (revives the task)
@@ -1039,6 +1041,7 @@ func (s *Server) apiRoutes() *apiMux {
 
 	s.handle(mux, "GET /api/exploration/frontier", perm.Authenticated, s.frontier)
 	s.handle(mux, "GET /api/exploration/findings", perm.Authenticated, s.findings)
+	s.handle(mux, "GET /api/exploration/findings/watch", perm.Authenticated, s.findingsWatch)
 	s.handle(mux, "GET /api/exploration/findings/groups", perm.Authenticated, s.findingGroups)
 	s.handle(mux, "GET /api/exploration/findings/asset-tree", perm.Authenticated, s.findingAssetTree)
 	s.handle(mux, "GET /api/exploration/findings/stats", perm.Authenticated, s.findingStats)
@@ -2704,6 +2707,73 @@ func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, ts)
 }
 
+// taskScopeApprovePending promotes every unapproved egress scope row of one task
+// in a single click, from the global approval alert: each row takes the operator
+// add path (AddOperatorScope), so addresses are canonicalized there exactly as a
+// banner click does. Rows another operator approved meanwhile are skipped, and one
+// failing row does not stop the rest.
+func (s *Server) taskScopeApprovePending(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	as := s.m.Assets()
+	if as == nil {
+		writeErr(w, 503, "asset store not enabled")
+		return
+	}
+	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
+	rows, err := as.PendingScopeRows(taskID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	approved := 0
+	var failures []string
+	for _, row := range rows {
+		value := ""
+		switch row.Kind {
+		case "company":
+			if row.CompanyID != nil {
+				value = strconv.FormatInt(*row.CompanyID, 10)
+			}
+		case "root_domain", "subdomain":
+			value = row.Domain
+		case "ip", "cidr":
+			value = row.Net
+		}
+		if value == "" {
+			continue
+		}
+		if _, err := as.AddOperatorScope(taskID, row.Kind, value, "approved from the approval alert"); err != nil {
+			failures = append(failures, value)
+			continue
+		}
+		approved++
+	}
+	if err := s.m.refreshTaskCompanies(t); err != nil {
+		log.Printf("[tasks] refresh companies of task %s: %v", t.ID, err)
+	}
+	writeJSON(w, 200, map[string]any{"approved": approved, "failed": failures})
+}
+
+// scopePendingSummary lists the tasks with scope rows waiting for approval, for
+// the alert that shows it on every page.
+func (s *Server) scopePendingSummary(w http.ResponseWriter, r *http.Request) {
+	as := s.m.Assets()
+	if as == nil {
+		writeJSON(w, 200, map[string]any{"tasks": []any{}})
+		return
+	}
+	tasks, err := as.PendingScopeTasks(3)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"tasks": tasks})
+}
+
 func (s *Server) taskScopeDelete(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -2744,6 +2814,22 @@ func (s *Server) frontier(w http.ResponseWriter, r *http.Request) {
 	}
 	fr, _ := t.Store.Frontier(atoiDefault(r.URL.Query().Get("limit"), 100))
 	writeJSON(w, 200, taskNodeDTOs(fr))
+}
+
+// findingsWatch answers the global "a serious finding just landed" alert: the high
+// and critical findings recorded after ?since=<id>, oldest first.
+func (s *Server) findingsWatch(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	rows, err := pg.FindingsAboveID(since, 20)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"findings": rows})
 }
 
 func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
@@ -4434,6 +4520,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"traffic_capture":          s.m.TrafficEnabled(),
 		"traffic_retention_days":   trafficRetentionDays(s.m.pg),
 		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
+		"auto_approve":             s.m.pg.GetBool(settingAutoApprove, false),
 		"triage_profile_id":        s.triageProfileID(),
 		"triage_min_confidence":    s.triageMinConfidence(),
 		"llm_record":               s.m.LLMRecordEnabled(),
@@ -4517,6 +4604,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TrafficCapture      *bool `json:"traffic_capture"`
 		AgentTrafficBinding *bool `json:"agent_traffic_binding"`
+		// "Approve everything, from now on": the platform accepts each approval ask
+		// itself. Turning it on also clears the queue that is already waiting.
+		AutoApprove *bool `json:"auto_approve"`
 		// Traffic retention window in days; 0 keeps recorded traffic forever.
 		TrafficRetentionDays *int  `json:"traffic_retention_days"`
 		LLMRecord            *bool `json:"llm_record"` // LLM recording switch (default off); takes effect immediately, no agent rebuild needed
@@ -4720,6 +4810,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AgentTrafficBinding != nil {
 		if err := s.m.pg.SetBool(settingAgentTrafficBinding, *req.AgentTrafficBinding); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.AutoApprove != nil {
+		if err := s.m.SetAutoApprove(*req.AutoApprove); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

@@ -213,6 +213,43 @@ func scanFindings(rows interface {
 
 // ListFindings returns all findings (newest first), joined with task description.
 // Kept for the dashboard's summary; the paginated findings page uses ListFindingsPage.
+// NewSevereFinding is the part of a finding a global alert needs: which one, how
+// bad, where.
+type NewSevereFinding struct {
+	ID       int64     `json:"id"`
+	TaskID   int64     `json:"task_id"`
+	Name     string    `json:"name"`
+	Severity string    `json:"severity"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// FindingsAboveID lists high and critical findings recorded after id, oldest
+// first, for the alert that fires wherever the operator is.
+func (d *DB) FindingsAboveID(id int64, limit int) ([]NewSevereFinding, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := d.Query(`
+SELECT f.id, COALESCE(f.task_id,0), COALESCE(f.name,''), COALESCE(f.severity,''), f.created_at
+FROM findings f
+WHERE f.id > $1 AND f.severity IN ('high','critical')
+ORDER BY f.id LIMIT $2`, id, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NewSevereFinding{}
+	for rows.Next() {
+		var f NewSevereFinding
+		if err := rows.Scan(&f.ID, &f.TaskID, &f.Name, &f.Severity, &f.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// ListFindings returns the newest findings across tasks.
 func (d *DB) ListFindings(limit int) ([]*DBFinding, error) {
 	if limit <= 0 {
 		limit = 500

@@ -65,6 +65,7 @@ import { getLocalStorageValue, removeLocalStorageValue, setLocalStorageValue } f
 import { updateQuery } from "@/lib/navigation";
 import { isBtwCommand } from "@/lib/side-questions";
 import { playAlert, storedAlertSound } from "@/lib/sounds/alerts";
+import { setTitleRunning } from "@/lib/tab-title";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -658,12 +659,8 @@ function ChatView({
 
   // the tab says a turn is still running, so a background window stays informative
   React.useEffect(() => {
-    if (!running) return;
-    const base = document.title;
-    document.title = t("(running) {title}", { title: base });
-    return () => {
-      document.title = base;
-    };
+    setTitleRunning(running);
+    return () => setTitleRunning(false);
   }, [running]);
 
   // completion cues: the run's end is otherwise only visible in the transcript

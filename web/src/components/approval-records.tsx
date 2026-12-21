@@ -124,6 +124,7 @@ const decidedByLabels: Record<string, string> = {
   model: t("Model"),
   system: t("System"),
   turbo: t("Turbo"),
+  auto: t("Auto"),
 };
 
 // decided_by is shown exactly as stored, so a row always sits under the
@@ -1154,6 +1155,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
                 <SelectItem value="rule">{t("Rule")}</SelectItem>
                 <SelectItem value="system">{t("System")}</SelectItem>
                 <SelectItem value="turbo">{t("Turbo")}</SelectItem>
+                <SelectItem value="auto">{t("Auto")}</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
