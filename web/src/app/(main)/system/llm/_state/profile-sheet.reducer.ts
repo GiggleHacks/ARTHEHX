@@ -1,4 +1,4 @@
-import type { LLMModelLimits, LLMProfile, LLMRetryOverride } from "@/lib/types";
+import type { LLMModelDeprecation, LLMModelLimits, LLMModelReasoning, LLMProfile, LLMRetryOverride } from "@/lib/types";
 
 import { type ModelPreset, modelLimitsFor } from "./model-catalog";
 
@@ -64,6 +64,10 @@ export type ProfileForm = {
 export type ModelPicker = {
   items: string[];
   limits?: Record<string, LLMModelLimits>;
+  /** Retirement info per model id, from the provider catalog. */
+  deprecated?: Record<string, LLMModelDeprecation>;
+  /** Reasoning levels per model id, so an unsupported effort is caught on save. */
+  reasoning?: Record<string, LLMModelReasoning>;
   open: boolean;
   /** Filter text for the loaded list; reset on open/close. */
   query: string;
@@ -86,7 +90,14 @@ export type ProfileSheetAction =
   /** Ticking "clear saved headers" empties the typed headers. */
   | { type: "clearCustomHeadersChanged"; clear: boolean }
   | { type: "modelsLoadStarted" }
-  | { type: "modelsLoaded"; models: string[]; limits?: Record<string, LLMModelLimits>; silent?: boolean }
+  | {
+      type: "modelsLoaded";
+      models: string[];
+      limits?: Record<string, LLMModelLimits>;
+      deprecated?: Record<string, LLMModelDeprecation>;
+      reasoning?: Record<string, LLMModelReasoning>;
+      silent?: boolean;
+    }
   | { type: "catalogPicked"; preset: ModelPreset; isNew: boolean }
   | { type: "useSuggestedContext" }
   | { type: "modelsOpenChanged"; open: boolean }
@@ -135,6 +146,8 @@ export function profileSheetReducer(state: ProfileSheetState, action: ProfileShe
         models: {
           items: action.models,
           ...(action.limits && { limits: action.limits }),
+          ...(action.deprecated && { deprecated: action.deprecated }),
+          ...(action.reasoning && { reasoning: action.reasoning }),
           query: state.models.query,
           open: !action.silent,
         },

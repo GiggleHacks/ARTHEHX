@@ -62,9 +62,9 @@ var (
 
 	// Main Agent and standalone conversation contexts.
 	AbortChatStoppedByUser = cause("chat_stopped_by_user", "The user stopped this conversation turn",
-		"The user clicked stop, actively aborting this main agent or conversation agent run. Activity records already produced are kept, and you can continue sending the next message")
+		"The user clicked stop, actively aborting this main agent or conversation agent run. Everything produced so far is already saved in this conversation's activity records — the transcript above, kept step by step and downloadable from the chat header menu (Export transcript) — and you can continue by sending the next message")
 	AbortChatPausedWithTask = cause("chat_paused_with_task", "Task pause aborted the main agent chat",
-		"When the user paused the task, the running main agent conversation was cancelled along with it. Activity records already produced are kept; this turn's messages are not automatically replayed after the task resumes")
+		"When the user paused the task, the running main agent conversation was cancelled along with it. Everything produced so far stays in this conversation's activity records (the transcript, downloadable via Export transcript); this turn's messages are not automatically replayed after the task resumes")
 	AbortChatTurnFinished = cause("chat_turn_finished", "Turn finished normally; context released",
 		"This conversation turn finished normally, and the server is releasing that turn's context resources. This is not an interruption; if it appears in an interruption message, the cancel and finish events raced")
 

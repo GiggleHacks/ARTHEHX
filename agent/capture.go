@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -33,6 +34,34 @@ func captureRun(ctx context.Context, opts agentcore.Options, input string, emit 
 	return captureRunSession(ctx, s, input, emit)
 }
 
+// LiveStreamSink receives streaming fragments while a model turn is still being
+// generated, so a watching UI can show progress long before the coalesced record
+// is written. kind is "thinking" or "text". It is called from the capture loop
+// (never concurrently with itself) and must not block.
+type LiveStreamSink func(kind, delta string)
+
+type liveStreamSinkKey struct{}
+
+// WithLiveStream installs a sink for this run's streaming fragments.
+func WithLiveStream(ctx context.Context, sink LiveStreamSink) context.Context {
+	if sink == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, liveStreamSinkKey{}, sink)
+}
+
+func liveStreamFromContext(ctx context.Context) LiveStreamSink {
+	sink, _ := ctx.Value(liveStreamSinkKey{}).(LiveStreamSink)
+	return sink
+}
+
+// partialFlushInterval is how long a thinking run may stay invisible before its
+// buffered text is written as an intermediate record. Only thinking is flushed on
+// this timer: the answer text is buffered until the turn ends, so the final
+// "result" record stays the single source of the answer (no duplicated prose).
+var partialFlushInterval = time.Second
+
+
 // captureRunSession is captureRun over an existing session, so a caller can run
 // multiple prompts on the SAME conversation (e.g. a settlement round that reuses
 // the worker's accumulated context after the main run hit max_turns).
@@ -59,7 +88,12 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	hookRefusals := newHookRefusalTracker()
 	ctx = withHookRefusalTracker(ctx, hookRefusals)
 	var reason harness.TerminalReason
+	// recMu serializes emit: the partial-flush goroutine below records from its own
+	// goroutine, and emitters (task traces especially) are not concurrent-safe.
+	var recMu sync.Mutex
 	rec := func(r db.Activity) {
+		recMu.Lock()
+		defer recMu.Unlock()
 		if r.Kind == "text" || r.Kind == "tool_result" {
 			auditTrace.Append(db.InterceptContextEntry{Kind: r.Kind, Tool: r.Tool, ToolUseID: r.ToolUseID, Text: r.Detail, IsError: r.IsError})
 		}
@@ -69,9 +103,10 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	}
 	toolNames := map[string]string{} // tool_use id -> name, to label results
 
+	var bufMu sync.Mutex
 	var tbuf strings.Builder
 	var tkind string
-	flush := func() {
+	flushLocked := func() {
 		if tbuf.Len() == 0 {
 			return
 		}
@@ -83,15 +118,58 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			rec(db.Activity{Kind: k, Summary: firstLine(s, 200), Detail: s})
 		}
 	}
-	addDelta := func(kind, text string) {
+	flush := func() {
+		bufMu.Lock()
+		defer bufMu.Unlock()
+		flushLocked()
+	}
+	// A long thinking run would otherwise stay wholly invisible until the model
+	// turn ends: publish its buffered text every second as an intermediate
+	// "thinking" record. Text keeps buffering (see partialFlushInterval).
+	stopPartial := make(chan struct{})
+	var partialWG sync.WaitGroup
+	sink := liveStreamFromContext(ctx)
+	if emit != nil {
+		partialWG.Add(1)
+		go func() {
+			defer partialWG.Done()
+			ticker := time.NewTicker(partialFlushInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stopPartial:
+					return
+				case <-ticker.C:
+					bufMu.Lock()
+					if tkind == "thinking" {
+						flushLocked()
+					}
+					bufMu.Unlock()
+				}
+			}
+		}()
+	}
+	defer func() {
+		close(stopPartial)
+		partialWG.Wait()
+	}()
+	addDeltaLocked := func(kind, text string) {
 		if text == "" {
 			return
 		}
 		if tkind != "" && tkind != kind {
-			flush()
+			flushLocked()
 		}
 		tkind = kind
 		tbuf.WriteString(text)
+	}
+	addDelta := func(kind, text string) {
+		if text == "" {
+			return
+		}
+		bufMu.Lock()
+		addDeltaLocked(kind, text)
+		bufMu.Unlock()
 	}
 	lastTool := &runTrace{startedAt: time.Now()}
 	var lastUsage *llm.Usage
@@ -171,8 +249,14 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			}
 		case harness.KindText:
 			addDelta("text", ev.Text)
+			if sink != nil {
+				sink("text", ev.Text)
+			}
 		case harness.KindThinking:
 			addDelta("thinking", ev.Text)
+			if sink != nil {
+				sink("thinking", ev.Text)
+			}
 		case harness.KindUsage:
 			// live cumulative token usage (per model turn). Emitted as a non-rendered
 			// "usage" activity carrying only the token fields; the UI uses the latest
@@ -194,10 +278,12 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 				reason = ev.Terminal.Reason
 				// the buffered tail text usually equals Terminal.Text (final answer);
 				// drop it to avoid a duplicate record, the result row carries it.
+				bufMu.Lock()
 				if tkind == "text" && strings.TrimSpace(tbuf.String()) == strings.TrimSpace(ev.Terminal.Text) {
 					tbuf.Reset()
 					tkind = ""
 				}
+				bufMu.Unlock()
 				flush() // flush any trailing thinking / non-final text
 				sum, detail := ev.Terminal.Text, ev.Terminal.Text
 				if sum == "" || ev.Terminal.Reason == harness.ReasonAbortedTools || ev.Terminal.Reason == harness.ReasonAbortedStreaming {

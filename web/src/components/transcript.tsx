@@ -18,12 +18,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import type { ChatStream } from "@/app/(main)/chat/_state/chat-view.reducer";
 import {
   type InterceptDecision,
   initialInterceptCardState,
   interceptCardReducer,
 } from "@/components/_state/intercept-card.reducer";
 import { ApprovalDetail } from "@/components/approval-records";
+import { LiveTurn } from "@/components/live-turn";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -585,11 +587,13 @@ function MessageBlock({
 
 type MsgAttachment = { name: string; path: string; size: number };
 
+export type ParsedUserBody = { text: string; attachments: MsgAttachment[]; targetDerivedHosts?: string[] };
+
 // parseUserBody splits a user turn's body into text + attachments. The backend stores
 // Detail as JSON {text, attachments} when files were uploaded, else plain text — so we
 // parse defensively and fall back to treating the whole body as text. An ask_operator
 // request that names hosts outside the task goal also carries target_derived_hosts (F12).
-function parseUserBody(body: string): { text: string; attachments: MsgAttachment[]; targetDerivedHosts?: string[] } {
+export function parseUserBody(body: string): ParsedUserBody {
   if (body.startsWith("{")) {
     try {
       const p = JSON.parse(body);
@@ -685,8 +689,21 @@ function UserRow({
 
 // AnswerBlock renders the agent's FINAL answer (kind="result") in full — never
 // collapsed. The summary is a truncated first line, so the full text is pulled
-// from the detail and shown inline.
-function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
+// from the detail and shown inline. A failed/interrupted result (chat) carries a
+// retry and points at the records it left behind.
+function AnswerBlock({
+  step,
+  getDetail,
+  chat,
+  onRetry,
+  onExport,
+}: {
+  step: Activity;
+  getDetail: (seq: number) => Promise<string>;
+  chat?: boolean;
+  onRetry?: () => void;
+  onExport?: () => void;
+}) {
   const [ref, inView] = useInView();
   const [full, setFull] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -717,6 +734,21 @@ function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: num
           <Markdown text={full ?? step.summary} />
         )}
       </div>
+      {chat && step.is_error && (
+        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-[11px]">
+          <span>{t("This turn's activity records are kept in the transcript above.")}</span>
+          {onExport && (
+            <Button size="sm" variant="ghost" className="h-6 px-1.5" onClick={onExport}>
+              {t("Export transcript")}
+            </Button>
+          )}
+          {onRetry && (
+            <Button size="sm" variant="outline" className="h-6 px-1.5" onClick={onRetry}>
+              {t("Retry")}
+            </Button>
+          )}
+        </div>
+      )}
       <ActivityTime ts={step.ts} />
     </div>
   );
@@ -732,12 +764,16 @@ function ExecView({
   chat,
   fetchDetail,
   focusedSeq,
+  onRetry,
+  onExport,
 }: {
   activity: Activity[];
   taskId?: string;
   chat?: boolean;
   fetchDetail?: (seq: number) => Promise<string>;
   focusedSeq?: number;
+  onRetry?: () => void;
+  onExport?: () => void;
 }) {
   const showWorker = new Set(activity.map((a) => a.worker)).size > 1;
   // default detail fetcher: the task-scoped activity endpoint. The chat page passes
@@ -758,7 +794,14 @@ function ExecView({
         ) : g.type === "user" ? (
           <UserRow key={"u" + g.key} step={g.step} intent={g.intent} getDetail={getDetail} />
         ) : g.type === "answer" ? (
-          <AnswerBlock key={"a" + g.key} step={g.step} getDetail={getDetail} />
+          <AnswerBlock
+            key={"a" + g.key}
+            step={g.step}
+            getDetail={getDetail}
+            chat={chat}
+            onRetry={onRetry}
+            onExport={onExport}
+          />
         ) : g.type === "tool" ? (
           <ToolBlock
             key={"t" + g.key}
@@ -787,6 +830,11 @@ export function Transcript({
   chat,
   fetchDetail,
   focusedSeq,
+  stream,
+  onStop,
+  stopping,
+  onRetry,
+  onExport,
 }: {
   activity: Activity[];
   live?: boolean;
@@ -794,6 +842,12 @@ export function Transcript({
   chat?: boolean;
   fetchDetail?: (seq: number) => Promise<string>;
   focusedSeq?: number;
+  /** Live draft of the turn in flight (chat); replaces the bare spinner. */
+  stream?: ChatStream | null;
+  onStop?: () => void;
+  stopping?: boolean;
+  onRetry?: () => void;
+  onExport?: () => void;
 }) {
   const transcriptRef = React.useRef<HTMLDivElement>(null);
   const [focusPadding, setFocusPadding] = React.useState(0);
@@ -816,17 +870,28 @@ export function Transcript({
       className="flex flex-col gap-1"
       style={focusPadding ? { paddingBlock: focusPadding } : undefined}
     >
-      <ExecView activity={activity} taskId={taskId} chat={chat} fetchDetail={fetchDetail} focusedSeq={focusedSeq} />
-      {live && (
-        <div className="flex items-center gap-2 pl-2 pt-1 text-xs text-muted-foreground">
-          <span className="flex gap-1">
-            <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.3s]" />
-            <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.15s]" />
-            <span className="size-1.5 animate-bounce rounded-full bg-blue-500" />
-          </span>
-          {t("Live streaming…")}
-        </div>
-      )}
+      <ExecView
+        activity={activity}
+        taskId={taskId}
+        chat={chat}
+        fetchDetail={fetchDetail}
+        focusedSeq={focusedSeq}
+        onRetry={onRetry}
+        onExport={onExport}
+      />
+      {live &&
+        (stream ? (
+          <LiveTurn stream={stream} onStop={onStop} stopping={stopping} />
+        ) : (
+          <div className="flex items-center gap-2 pl-2 pt-1 text-xs text-muted-foreground">
+            <span className="flex gap-1">
+              <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.3s]" />
+              <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.15s]" />
+              <span className="size-1.5 animate-bounce rounded-full bg-blue-500" />
+            </span>
+            {t("Working…")}
+          </div>
+        ))}
     </div>
   );
 }

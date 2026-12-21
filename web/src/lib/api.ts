@@ -65,7 +65,10 @@ import type {
   InterceptRule,
   JudgeConfig,
   JudgeUsage,
+  LLMHealthIssue,
+  LLMModelDeprecation,
   LLMModelLimits,
+  LLMModelReasoning,
   LLMPoolStatus,
   LLMProfile,
   LLMRecordDetail,
@@ -424,9 +427,14 @@ export const api = {
 
   // ---- vpn (WireGuard sidecar) ----
   vpnStatus: () =>
-    get<{ connected: boolean; profile: string; kill_switch: boolean; exit_ip: string; host_ip: string; last_error: string }>(
-      "/vpn/status",
-    ),
+    get<{
+      connected: boolean;
+      profile: string;
+      kill_switch: boolean;
+      exit_ip: string;
+      host_ip: string;
+      last_error: string;
+    }>("/vpn/status"),
   vpnProfiles: () => get<{ profiles: string[]; active: string }>("/vpn/profiles"),
   vpnUpload: (name: string, body: string) =>
     http<{ ok: boolean }>(`/vpn/profiles?name=${encodeURIComponent(name)}`, {
@@ -440,7 +448,9 @@ export const api = {
     post<{ connected: boolean }>("/vpn/connect", { name, kill_switch: killSwitch }),
   vpnDisconnect: () => post<{ connected: boolean }>("/vpn/disconnect", {}),
   vpnTest: (name: string) =>
-    post<{ ok: boolean; exit_ip?: string; latency_ms?: number; host_ip?: string; error?: string }>("/vpn/test", { name }),
+    post<{ ok: boolean; exit_ip?: string; latency_ms?: number; host_ip?: string; error?: string }>("/vpn/test", {
+      name,
+    }),
 
   // ---- tasks ----
   tasks: (companyId: number | null = null) =>
@@ -1452,7 +1462,7 @@ export const api = {
     custom_headers?: string; // static Bedrock gateway headers; values are write-only
     clear_custom_headers?: boolean;
     retry?: LLMRetryOverride; // this profile's retry override; all zeros = follow the global retry policy
-  }) => post<{ id: number }>("/llm/profiles", p),
+  }) => post<{ id: number; warnings?: LLMHealthIssue[] }>("/llm/profiles", p),
   deleteLLMProfile: (id: string) => del<{ deleted: number }>(`/llm/profiles/${id}`),
   activateLLMProfile: (id: string) => post<{ ok: boolean }>("/llm/profiles/active", { id: Number(id) }),
   // The pool chain's actual order + each profile's breaker state.
@@ -1463,13 +1473,24 @@ export const api = {
   llmRetryPolicy: () => get<LLMRetryPolicy>("/llm/retry-policy"),
   saveLLMRetryPolicy: (p: LLMRetryPolicy) => post<LLMRetryPolicy>("/llm/retry-policy", p),
   fetchLLMModels: (provider: string, base_url: string, api_key: string, proxy = "", profile_id?: number) =>
-    post<{ ok: boolean; error?: string; models?: string[]; limits?: Record<string, LLMModelLimits> }>("/llm/models", {
+    post<{
+      ok: boolean;
+      error?: string;
+      models?: string[];
+      limits?: Record<string, LLMModelLimits>;
+      deprecated?: Record<string, { removes_at?: string; replacement?: string }>;
+      reasoning?: Record<string, { options?: string[]; default?: string }>;
+    }>("/llm/models", {
       provider,
       base_url,
       api_key,
       proxy,
       profile_id,
     }),
+  // Settings audit: a wrong-but-accepted setting (retired model, unset reasoning
+  // effort, no output cap, no cache, no failover) is reported instead of waiting
+  // to be felt as a stalled chat.
+  llmHealth: () => get<{ issues: LLMHealthIssue[]; warnings: number }>("/llm/health"),
 
   // ---- agents ----
   agents: () => get<{ agents: Agent[] }>("/agents").then((r) => arr(r.agents)),
@@ -1509,6 +1530,15 @@ export const api = {
   },
   conversationMsgDetail: (id: number, seq: number) =>
     get<{ detail: string }>(`/conversations/${id}/messages/${seq}`).then((r) => r.detail ?? ""),
+  // Live SSE of a running turn (see openConversationEvents in this module).
+  conversationEventsUrl: (id: number) => sseUrl(`/api/conversations/${id}/events`),
+  // Whole-transcript Markdown. Fetched rather than linked: only the Authorization
+  // header carries the session (the cookie is just the route guard).
+  exportConversation: async (id: number) => {
+    const r = await apiFetch(`/conversations/${id}/export`);
+    if (!r.ok) throw new ApiError(await errorMessage(r, `${t("Export failed")}: ${r.status}`), r.status);
+    return r.text();
+  },
   sendConversationMessage: (id: number, message: string, attachments?: ChatAttachment[]) =>
     post<{ status: string }>(`/conversations/${id}/messages`, { message, attachments }),
   stopConversation: (id: number) => post<{ status: string }>(`/conversations/${id}/stop`, {}),

@@ -541,6 +541,11 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 		delete(s.chatCancel, busyKey)
 		s.chatMu.Unlock()
 	}()
+	// Live feed for a watching chat: the hub both carries the model fragments and
+	// ends the stream when this turn does.
+	liveHub := s.convHubFor(c.ID)
+	defer s.finishConvHub(c.ID, liveHub)
+	ctx = composeStreamSink(ctx, liveHub)
 	// Only the first turn executes a historical retest. Follow-up conversation
 	// turns may explain the sealed result; the result tool refuses to overwrite it.
 	finishStatus, finishReason := "failed", "retest failed to start"
@@ -604,6 +609,7 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 		if _, err := pg.AppendConvActivity(c.ID, rec); err != nil {
 			log.Printf("[conv %d] append activity failed: %v", c.ID, err)
 		}
+		liveHub.publishActivity(rec)
 	}
 	// Approval scope of this turn's tool calls for the target gate (chat and retester).
 	// The conversation's target_gate opt-in is read when the turn started; Turbo is

@@ -27,7 +27,7 @@ import { MentionTextarea } from "@/components/mention-textarea";
 import { ScrollToBottomButton, useStickyBottomScroll } from "@/components/scroll-to-bottom-button";
 import { SideQuestionButton, SideQuestionWorkspace } from "@/components/side-question-workspace";
 import { TodoPopover } from "@/components/todo-popover";
-import { Transcript } from "@/components/transcript";
+import { parseUserBody, Transcript } from "@/components/transcript";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -57,13 +57,14 @@ import { Switch } from "@/components/ui/switch";
 import { useQueryState } from "@/hooks/use-query-state";
 import { useSideQuestions } from "@/hooks/use-side-questions";
 import { intlLocale, t } from "@/i18n";
-import { api } from "@/lib/api";
+import { api, openSSE } from "@/lib/api";
 import { nextSelectedIdForAgentFilter, resolveDraftAgentKey } from "@/lib/chat-agent-filter";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, removeLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { updateQuery } from "@/lib/navigation";
 import { isBtwCommand } from "@/lib/side-questions";
+import { playAlert, storedAlertSound } from "@/lib/sounds/alerts";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -498,7 +499,7 @@ function ChatView({
   const approvalFocus: ReturnType<typeof useApprovalFocus> = useApprovalFocus({ conversationId: conv.id });
   // Upload method 1: already-uploaded attachments (stored under sessions/conv-<id>/uploads/) are sent with the next message.
   const [state, dispatch] = React.useReducer(chatViewReducer, initial, initChatViewState);
-  const { messages, running, historyLoaded, hasMore } = state.transcript;
+  const { messages, running, historyLoaded, hasMore, stream } = state.transcript;
   const { input, attachments } = state.composer;
   const sending = state.requests.send.pending;
   const stopping = state.requests.stop.pending;
@@ -610,6 +611,77 @@ function ChatView({
       clearTimeout(timer);
     };
   }, [running, conv.id, onTitleMaybeChanged]);
+
+  // live stream of the turn in flight: a snapshot on connect (so a page opened
+  // mid-run still shows the draft), then fragments until the run ends. A silent
+  // provider still shows the status line and its clock from the draft.
+  React.useEffect(() => {
+    if (!running) return;
+    const es = openSSE(`/api/conversations/${conv.id}/events`);
+    es.onmessage = (e) => {
+      let ev: {
+        type?: string;
+        channel?: "thinking" | "text";
+        text?: string;
+        phase?: "waiting" | "thinking" | "tool";
+        tool?: string;
+        tokens?: number;
+      };
+      try {
+        ev = JSON.parse(e.data) as typeof ev;
+      } catch {
+        return; // ignore a malformed frame; the poll still covers it
+      }
+      switch (ev.type) {
+        case "snapshot":
+          dispatch({
+            type: "streamOpened",
+            phase: ev.phase ?? "waiting",
+            thinking: ev.text ?? "",
+            tokens: ev.tokens ?? 0,
+          });
+          break;
+        case "delta":
+          dispatch({ type: "streamDelta", channel: ev.channel ?? "text", text: ev.text ?? "" });
+          break;
+        case "phase":
+          dispatch({ type: "streamPhase", phase: ev.phase ?? "waiting", tool: ev.tool, tokens: ev.tokens });
+          break;
+        case "end":
+          dispatch({ type: "streamEnded" });
+          es.close(); // reconnecting after the end would only re-read a "done" snapshot
+          break;
+      }
+    };
+    return () => es.close();
+  }, [running, conv.id]);
+
+  // the tab says a turn is still running, so a background window stays informative
+  React.useEffect(() => {
+    if (!running) return;
+    const base = document.title;
+    document.title = t("(running) {title}", { title: base });
+    return () => {
+      document.title = base;
+    };
+  }, [running]);
+
+  // completion cues: the run's end is otherwise only visible in the transcript
+  const wasRunning = React.useRef(running);
+  React.useEffect(() => {
+    if (wasRunning.current && !running && historyLoaded) {
+      const last = messages[messages.length - 1];
+      const failed = Boolean(last && last.kind === "result" && last.is_error);
+      if (failed) {
+        toast.error(t("The turn failed — see the last step for why"), { id: `conv-${conv.id}-failed` });
+        playAlert(storedAlertSound());
+      } else if (last) {
+        toast.success(t("The agent finished this turn"), { id: `conv-${conv.id}-done` });
+        playAlert("blip");
+      }
+    }
+    wasRunning.current = running;
+  }, [running, historyLoaded, messages, conv.id]);
 
   const loadFocusPage = React.useCallback(
     (before: number) => api.conversationHistory(conv.id, before, HISTORY_PAGE),
@@ -762,6 +834,38 @@ function ChatView({
     }
   }
 
+  // retry re-sends the last human turn after a failed one (same text + attachments).
+  async function retryLast() {
+    if (running) return;
+    const lastUser = [...messages].reverse().find((m) => m.kind === "user");
+    if (!lastUser) return;
+    const body = await fetchDetail(lastUser.seq).catch(() => lastUser.detail ?? lastUser.summary);
+    const { text, attachments } = parseUserBody(body);
+    dispatch({ type: "transcriptChanged", patch: { running: true } });
+    try {
+      await api.sendConversationMessage(conv.id, text, attachments.length ? attachments : undefined);
+    } catch (e) {
+      dispatch({ type: "transcriptChanged", patch: { running: false } });
+      toast.error(t("Send failed: {error}", { error: (e as Error).message }));
+    }
+  }
+
+  // exportTranscript downloads the whole activity record of this conversation: the
+  // place the stop message refers to.
+  async function exportTranscript() {
+    try {
+      const md = await api.exportConversation(conv.id);
+      const url = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `conversation-${conv.id}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast.error(t("Export failed: {error}", { error: (e as Error).message }));
+    }
+  }
+
   return (
     <SideQuestionWorkspace side={side} label={agent?.name ?? conv.agent_key} composerLayout="inline">
       {/* header: which agent + live + token meta */}
@@ -815,6 +919,21 @@ function ChatView({
               })}
             </span>
           )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground shrink-0"
+                aria-label={t("Conversation actions")}
+              >
+                <MoreHorizontalIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void exportTranscript()}>{t("Export transcript")}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -841,6 +960,11 @@ function ChatView({
                   chat
                   fetchDetail={fetchDetail}
                   focusedSeq={focusHistory.ready ? approvalFocus.state?.source?.seq : undefined}
+                  stream={stream}
+                  onStop={stop}
+                  stopping={stopping}
+                  onRetry={retryLast}
+                  onExport={exportTranscript}
                 />
               </>
             )}

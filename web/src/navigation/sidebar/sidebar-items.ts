@@ -69,17 +69,17 @@ export interface NavGroup {
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
-    label: t("Overview"),
+    label: t("Work"),
     items: [
       { id: "dashboard", title: t("Dashboard"), url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: t("Chat"), url: "/chat", icon: MessageSquare },
+      { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
     ],
   },
   {
     id: 2,
-    label: t("Engagements"),
+    label: t("Results"),
     items: [
-      { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
       { id: "findings", title: t("Findings"), url: "/function/findings", icon: Bug },
       { id: "assets", title: t("Assets"), url: "/function/assets", icon: Network },
       { id: "sync", title: t("Asset Sync"), url: "/function/sync", icon: FolderSync },
@@ -98,7 +98,7 @@ export const sidebarItems: NavGroup[] = [
   },
   {
     id: 4,
-    label: t("AI & Tools"),
+    label: t("Configure"),
     items: [
       { id: "llm", title: t("LLM"), url: "/system/llm", icon: Brain },
       { id: "agents", title: t("Agent"), url: "/system/agents", icon: Bot },
@@ -118,7 +118,7 @@ export const sidebarItems: NavGroup[] = [
   },
   {
     id: 6,
-    label: t("Administration"),
+    label: t("System"),
     items: [
       { id: "notify", title: t("Notifications"), url: "/system/notify", icon: BellRing },
       { id: "chat-bridge", title: t("Chat bot"), url: "/system/chat-bridge", icon: Send },

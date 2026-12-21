@@ -13,6 +13,7 @@ import {
   SaveIcon,
   StarIcon,
   Trash2Icon,
+  TriangleAlertIcon,
   ZapIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,6 +48,7 @@ import { cn } from "@/lib/utils";
 
 import { CachePolicyPreview } from "./_components/cache-policy-preview";
 import { ModelCatalog, ProfileWindowHint } from "./_components/model-catalog";
+import { SelectedModelWarning } from "./_components/model-warning";
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
 import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
 import { catalogNeedsBaseUrl, profileWindow, suggestedBaseUrlFor } from "./_state/model-catalog";
@@ -504,7 +506,14 @@ function ProfileSheet({
     onSuccess: (r, { revision, silent }) => {
       if (revision !== activeRoute.current) return;
       if (r.ok && r.models && r.models.length > 0) {
-        dispatch({ type: "modelsLoaded", models: r.models, limits: r.limits, silent });
+        dispatch({
+          type: "modelsLoaded",
+          models: r.models,
+          limits: r.limits,
+          deprecated: r.deprecated,
+          reasoning: r.reasoning,
+          silent,
+        });
         if (!silent) toast.success(t("Loaded {count} models", { count: r.models.length }));
         // A test-triggered load exists to be picked from: show the list right
         // away instead of leaving the button as the only way in.
@@ -603,13 +612,20 @@ function ProfileSheet({
     onSettled: () => {
       saveRequest.reset();
     },
-    onSuccess: ({ id }, saved) => {
+    onSuccess: ({ id, warnings }, saved) => {
       if (saved.id === undefined)
         toast.success(t('Created: {name} (use "Set as active" on its card to enable it)', { name: saved.name }));
       else
         toast.success(
           profile?.is_default ? t("Saved; the active profile takes effect immediately, no restart needed") : t("Saved"),
         );
+      // Accepted, but still costly: name the settings that will slow every turn.
+      if (warnings && warnings.length > 0) {
+        toast.warning(t("{count} setting(s) will still slow turns down", { count: warnings.length }), {
+          description: warnings.map((w) => w.message).join("\n"),
+          duration: 12000,
+        });
+      }
       if (saved.id === undefined) draft.current = null;
       onSaved(String(id));
       onOpenChange(false);
@@ -1206,21 +1222,36 @@ function ProfileSheet({
                           {t("No model matches “{query}”", { query: modelQuery.trim() })}
                         </p>
                       ) : (
-                        filteredModels.map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            className="w-full shrink-0 rounded-md px-2 py-1.5 text-left font-mono text-xs hover:bg-accent hover:text-accent-foreground"
-                            onClick={() => dispatch({ type: "modelPicked", model: m })}
-                          >
-                            {m}
-                            {state.models.limits?.[m]?.context_window && (
-                              <span className="ml-2 text-muted-foreground">
-                                {t("Context: {size}", { size: state.models.limits[m].context_window })}
-                              </span>
-                            )}
-                          </button>
-                        ))
+                        filteredModels.map((m) => {
+                          const gone = state.models.deprecated?.[m];
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              className="flex w-full shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-left font-mono text-xs hover:bg-accent hover:text-accent-foreground"
+                              onClick={() => dispatch({ type: "modelPicked", model: m })}
+                            >
+                              <span className="min-w-0 flex-1 truncate">{m}</span>
+                              {gone && (
+                                <span
+                                  className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] font-sans font-medium text-amber-600 dark:text-amber-400"
+                                  title={
+                                    gone.replacement
+                                      ? t("Deprecated; the provider suggests {model}", { model: gone.replacement })
+                                      : t("Deprecated by the provider")
+                                  }
+                                >
+                                  {t("Deprecated")}
+                                </span>
+                              )}
+                              {state.models.limits?.[m]?.context_window && (
+                                <span className="shrink-0 text-muted-foreground">
+                                  {t("Context: {size}", { size: state.models.limits[m].context_window })}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
                       )}
                     </div>
                   </PopoverContent>
@@ -1232,6 +1263,14 @@ function ProfileSheet({
                 {t("Paste your key, then Test connection: the model list loads from the provider and opens here.")}
               </p>
             )}
+            <SelectedModelWarning
+              deprecated={state.models.deprecated?.[model.trim()]}
+              reasoning={state.models.reasoning?.[model.trim()]}
+              effort={effort}
+              maxTokens={maxTokens}
+              onUseReplacement={(replacement) => dispatch({ type: "formFieldChanged", patch: { model: replacement } })}
+              onUseEffort={(value) => dispatch({ type: "formFieldChanged", patch: { effort: value } })}
+            />
             <ProfileWindowHint info={windowInfo} onUse={() => dispatch({ type: "useSuggestedContext" })} />
           </div>
 
@@ -1373,8 +1412,30 @@ export default function LLMPage() {
 
   const poolOn = pool?.enabled ?? false;
 
+  // Settings audit: the server names what still costs time (retired model, unset
+  // effort, no cap, no cache, no failover), so nothing here is a silent default.
+  const auditQuery = useQuery({ queryKey: ["llm-health"], queryFn: api.llmHealth, refetchInterval: 60_000 });
+  const audit = auditQuery.data?.issues ?? [];
+  const dismissedAudit = React.useRef<Set<string>>(new Set());
+  const auditIssues = audit.filter((i) => !dismissedAudit.current.has(i.code));
+
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
+      {auditIssues.length > 0 && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+          <div className="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-400">
+            <TriangleAlertIcon className="size-4 shrink-0" />
+            {t("These settings are accepted but cost time on every turn")}
+          </div>
+          <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-5 text-xs">
+            {auditIssues.map((issue) => (
+              <li key={issue.code + (issue.profile_id ?? 0)} className="text-muted-foreground">
+                {issue.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-semibold text-xl tracking-tight">LLM</h1>

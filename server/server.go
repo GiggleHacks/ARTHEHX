@@ -149,6 +149,16 @@ type Server struct {
 	// Includes retest sandbox cleanup before shutdown.
 	conversationWG sync.WaitGroup
 
+	// convHubs fans a running conversation's live model output out to chat
+	// listeners (see conversation_stream.go). One per run, dropped when it ends.
+	convHubsMu sync.Mutex
+	convHubs   map[int64]*convHub
+
+	// modelCaps remembers the newest model catalog per provider route, so setting
+	// warnings can name a retired model without re-fetching (settings_audit.go).
+	modelCapsMu sync.Mutex
+	modelCaps   map[string]modelCatalog
+
 	// triggerQ buffers P3 trigger fires PER AGENT. A per-agent "pump" launches runs up
 	// to a concurrency limit derived from the agent's policy: serial → limit 1 (+ optional
 	// merge); parallel → limit = trigger_max_parallel (0=∞), no merge. triggerActive
@@ -237,6 +247,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{},
 		taskAgents:     map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
+		convHubs:       map[int64]*convHub{},
+		modelCaps:      map[string]modelCatalog{},
 		loginLimit: newLoginLimiter(time.Now), pwdLimit: newLoginLimiter(time.Now)}
 	if m != nil && m.stagnation != nil {
 		m.stagnation.setUnreachableHandler(func(ev traffic.TargetHealthEvent) {
@@ -1121,6 +1133,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "PATCH /api/conversations/{id}/profile", perm.Authenticated, s.pgUpdateConversation)
 	s.handle(mux, "DELETE /api/conversations/{id}", perm.Authenticated, s.pgDeleteConversation)
 	s.handle(mux, "GET /api/conversations/{id}/messages", perm.Authenticated, s.pgConversationMessages)
+	s.handle(mux, "GET /api/conversations/{id}/events", perm.Authenticated, s.pgConversationEvents)
+	s.handle(mux, "GET /api/conversations/{id}/export", perm.Authenticated, s.pgExportConversation)
 	s.handle(mux, "POST /api/conversations/{id}/messages", perm.Authenticated, s.pgSendConversationMessage)
 	s.handle(mux, "POST /api/conversations/{id}/stop", perm.Authenticated, s.pgStopConversation)
 	s.handle(mux, "GET /api/conversations/{id}/messages/{seq}", perm.Authenticated, s.pgConversationMsgDetail)
@@ -1191,6 +1205,7 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "POST /api/visibility/skill/toggle", perm.Authenticated, s.pgToggleSkillVisibility)
 	// LLM multi-profile
 	s.handle(mux, "GET /api/llm/profiles", perm.Authenticated, s.pgListProfiles)
+	s.handle(mux, "GET /api/llm/health", perm.Authenticated, s.pgLLMHealth)
 	s.handle(mux, "POST /api/llm/profiles", perm.Authenticated, s.pgSaveProfile)
 	s.handle(mux, "DELETE /api/llm/profiles/{id}", perm.Authenticated, s.pgDeleteProfile)
 	s.handle(mux, "POST /api/llm/profiles/active", perm.Authenticated, s.pgActivateProfile)

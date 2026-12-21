@@ -147,7 +147,7 @@ export function NavMain({ items }: NavMainProps) {
 
   return (
     <>
-      {items.map((group) => {
+      {items.map((group, index) => {
         const menu = (
           <SidebarGroupContent>
             <SidebarMenu>
@@ -166,10 +166,27 @@ export function NavMain({ items }: NavMainProps) {
         if (!group.label) {
           return <SidebarGroup key={group.id}>{menu}</SidebarGroup>;
         }
+        // Collapsed to icons the shared label fades out, leaving an unlabelled wall
+        // of icons; keep a separator and a short caption so the groups stay legible.
+        if (iconsOnly) {
+          return (
+            <SidebarGroup key={group.id}>
+              {index > 0 && <div aria-hidden className="bg-sidebar-border mx-2 my-1 h-px" />}
+              <div
+                aria-hidden
+                title={group.label}
+                className="text-sidebar-foreground/50 mt-1 mb-0.5 text-center text-[9px] leading-none"
+              >
+                {group.label.slice(0, 3)}
+              </div>
+              {menu}
+            </SidebarGroup>
+          );
+        }
         return (
           <Collapsible
             key={group.id}
-            open={iconsOnly || !closed.has(group.id)}
+            open={!closed.has(group.id)}
             onOpenChange={(open) => toggle(group.id, open)}
             className="group/category"
           >
@@ -243,6 +260,70 @@ function InterceptPendingBadge() {
   );
 }
 
+// RunningChatsBadge shows a pulsing dot while any conversation has a turn in
+// flight, so the rail says work is happening without opening the chat page.
+function RunningChatsBadge() {
+  const [count, setCount] = React.useState(0);
+  React.useEffect(() => {
+    let live = true;
+    async function poll() {
+      try {
+        const list = await api.conversations();
+        if (live) setCount(list.filter((c) => c.running).length);
+      } catch {
+        /* ignore */
+      }
+    }
+    void poll();
+    const stopPolling = setVisibleInterval(poll, 5000);
+    return () => {
+      live = false;
+      stopPolling();
+    };
+  }, []);
+  if (count === 0) return null;
+  return (
+    <SidebarMenuBadge
+      className="flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-blue-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm"
+      title={t("{count} running", { count })}
+    >
+      {count > 99 ? "99+" : count}
+    </SidebarMenuBadge>
+  );
+}
+
+// ConfigWarningsBadge surfaces the settings audit on the entry that owns the fix:
+// a wrong-but-accepted LLM setting (retired model, unset effort, no output cap).
+function ConfigWarningsBadge() {
+  const [count, setCount] = React.useState(0);
+  React.useEffect(() => {
+    let live = true;
+    async function poll() {
+      try {
+        const h = await api.llmHealth();
+        if (live) setCount(h.warnings);
+      } catch {
+        /* ignore */
+      }
+    }
+    void poll();
+    const stopPolling = setVisibleInterval(poll, 20000);
+    return () => {
+      live = false;
+      stopPolling();
+    };
+  }, []);
+  if (count === 0) return null;
+  return (
+    <SidebarMenuBadge
+      className="flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm ring-1 ring-amber-400/40"
+      title={t("{count} settings warnings", { count })}
+    >
+      {count > 99 ? "99+" : count}
+    </SidebarMenuBadge>
+  );
+}
+
 // StartHereBadge floats a red "Start here" tag over the LLM entry while no
 // provider is connected: the first thing a new console needs. It disappears as
 // soon as one is configured, and shrinks to a dot when the sidebar is collapsed
@@ -299,7 +380,15 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
           <span>{item.title}</span>
         </Link>
       </SidebarMenuButton>
-      {item.id === "approvals" ? <InterceptPendingBadge /> : <NavItemBadge badge={item.badge} />}
+      {item.id === "approvals" ? (
+        <InterceptPendingBadge />
+      ) : item.id === "chat" ? (
+        <RunningChatsBadge />
+      ) : item.id === "llm" ? (
+        <ConfigWarningsBadge />
+      ) : (
+        <NavItemBadge badge={item.badge} />
+      )}
       {item.id === "llm" && <StartHereBadge />}
     </SidebarMenuItem>
   );

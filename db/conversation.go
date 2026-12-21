@@ -388,6 +388,33 @@ ORDER BY id DESC LIMIT $3`, convID, before, limit+1)
 	return out, hasMore, nil
 }
 
+// ConvActivityExport returns a whole conversation with details, oldest first, for
+// a transcript download. The row cap keeps a pathological thread bounded.
+func (d *DB) ConvActivityExport(convID int64, limit int) ([]Activity, error) {
+	if limit <= 0 {
+		limit = 20000
+	}
+	// Thinking bodies are the bulk of a transcript and never carry the answer; keep
+	// them, but truncate each detail so one huge reasoning trace cannot dominate.
+	const cols = `id, COALESCE(worker,''), COALESCE(kind,''), COALESCE(tool,''), COALESCE(tool_use_id,''), is_error, COALESCE(summary,''), COALESCE(detail,''), created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens`
+	rows, err := d.Query(`SELECT `+cols+`
+FROM conversation_activities WHERE conversation_id=$1 ORDER BY id LIMIT $2`, convID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Activity{}
+	for rows.Next() {
+		var a Activity
+		if err := rows.Scan(&a.ID, &a.Worker, &a.Kind, &a.Tool, &a.ToolUseID, &a.IsError, &a.Summary, &a.Detail, &a.CreatedAt,
+			&a.InputTokens, &a.OutputTokens, &a.CacheReadTokens, &a.CacheWriteTokens); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // ConvActivityDetail lazily returns the full detail blob for one step.
 func (d *DB) ConvActivityDetail(convID, id int64) (string, error) {
 	var s sql.NullString

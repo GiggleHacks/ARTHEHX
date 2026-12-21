@@ -1264,6 +1264,25 @@ export interface LLMModelLimits {
   max_output_tokens?: number;
 }
 
+/** One finding of the settings audit (server/settings_audit.go). */
+export interface LLMHealthIssue {
+  severity: "warn" | "info";
+  code: string;
+  profile_id?: number;
+  message: string;
+}
+
+/** Model catalog annotations: a retired id and the reasoning levels it offers. */
+export interface LLMModelDeprecation {
+  removes_at?: string;
+  replacement?: string;
+}
+
+export interface LLMModelReasoning {
+  options?: string[];
+  default?: string;
+}
+
 export interface LLMProfile {
   id: string;
   name: string;

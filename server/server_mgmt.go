@@ -2314,7 +2314,10 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	// profile's key/model/priority/pool_exclude edit reshapes the chain, so the
 	// engine's provider has to be rebuilt either way.
 	s.reapplyActiveProfile()
-	writeJSON(w, 200, map[string]any{"id": id})
+	// The save succeeded; report settings that will still cost time, so the sheet
+	// can say so instead of letting the operator meet them as a stalled chat.
+	p.ID = id
+	writeJSON(w, 200, map[string]any{"id": id, "warnings": s.profileIssues(&p)})
 }
 
 // pgGetLLMRetryPolicy returns the global retry policy (per-layer counts +
@@ -3105,6 +3108,21 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 				ContextLength   json.RawMessage `json:"context_length"`
 				MaxOutputTokens json.RawMessage `json:"max_output_tokens"`
 				TopProvider     json.RawMessage `json:"top_provider"`
+				// Venice and other OpenAI-compatible catalogs describe retirement and
+				// reasoning support here; the config warnings read it so a doomed
+				// model or a silent default effort is caught before it costs minutes.
+				ModelSpec struct {
+					Deprecation *struct {
+						StartsAt           string `json:"startsAt"`
+						RemovesAt          string `json:"removesAt"`
+						ReplacementModelID string `json:"replacementModelId"`
+					} `json:"deprecation"`
+					Capabilities struct {
+						SupportsReasoningEffort bool     `json:"supportsReasoningEffort"`
+						ReasoningEffortOptions  []string `json:"reasoningEffortOptions"`
+						DefaultReasoningEffort  string   `json:"defaultReasoningEffort"`
+					} `json:"capabilities"`
+				} `json:"model_spec"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
@@ -3113,6 +3131,7 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		}
 		models := make([]string, 0, len(parsed.Data))
 		limits := make(map[string]modelTokenLimits)
+		catalog := modelCatalog{deprecated: map[string]modelDeprecation{}, reasoning: map[string]modelReasoning{}}
 		for _, m := range parsed.Data {
 			if m.ID == "" {
 				continue
@@ -3132,11 +3151,24 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 			if l != (modelTokenLimits{}) {
 				limits[m.ID] = l
 			}
+			if d := m.ModelSpec.Deprecation; d != nil {
+				catalog.deprecated[m.ID] = modelDeprecation{RemovesAt: d.RemovesAt, Replacement: d.ReplacementModelID}
+			}
+			if caps := m.ModelSpec.Capabilities; caps.SupportsReasoningEffort {
+				catalog.reasoning[m.ID] = modelReasoning{Options: caps.ReasoningEffortOptions, Default: caps.DefaultReasoningEffort}
+			}
 		}
+		s.rememberModelCatalog(provider, baseURL, catalog)
 		if len(models) > 0 {
 			result := map[string]any{"ok": true, "models": models}
 			if len(limits) > 0 {
 				result["limits"] = limits
+			}
+			if len(catalog.deprecated) > 0 {
+				result["deprecated"] = catalog.deprecated
+			}
+			if len(catalog.reasoning) > 0 {
+				result["reasoning"] = catalog.reasoning
 			}
 			writeJSON(w, 200, result)
 			return
