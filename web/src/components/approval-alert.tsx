@@ -158,7 +158,7 @@ export function ApprovalAlert() {
   if (total === 0 && scopes.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed right-3 bottom-3 z-50 flex w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2">
+    <div className="pointer-events-none fixed top-14 right-3 z-50 flex w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2">
       <div className="pointer-events-auto overflow-hidden rounded-lg border border-amber-500/40 bg-card shadow-lg">
         <button
           type="button"

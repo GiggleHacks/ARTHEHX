@@ -86,6 +86,23 @@ func AugmentTools(ctx context.Context, agentKey string, base []actool.CoreTool) 
 	if resolve := ToolResolve(); resolve != nil {
 		out = resolve(ctx, agentKey, out)
 	}
+	// Withheld schemas: the tools stay in the list (still callable through
+	// ExecuteExtraTool) and only their names are advertised, so a broad bound set
+	// does not cost its whole schema on every request.
+	if deferral := ToolDeferral(); deferral != nil {
+		seen := make(map[string]bool, len(def.Deferred))
+		for _, n := range def.Deferred {
+			seen[n] = true
+		}
+		for _, name := range deferral(ctx, agentKey, out) {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			def.Deferred = append(def.Deferred, name)
+			def.GlobalNames = append(def.GlobalNames, name)
+		}
+	}
 	// Tool RAG (off by default): lexical projection of the bound list; only removes.
 	out = applyToolRAG(ctx, agentKey, out, def.Deferred, bm25Score)
 	out, def.FindingGuidance = findingWorkflowTools(agentKey, out)

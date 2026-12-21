@@ -246,6 +246,7 @@ const defaultOpenAIResponsesModel = "gpt-6.2-sol"
 //	ARTEX_LLM_MODEL    = model id        (default: per provider)
 //	ARTEX_LLM_BASE_URL = endpoint        (optional; ollama defaults to localhost:11434/v1)
 //	ARTEX_LLM_PROXY    = proxy URL        (optional; http/https/socks5)
+//	ARTEX_LLM_SESSION_HEADER = header name (optional; opencode zen requires x-opencode-session)
 //	ANTHROPIC_API_KEY / OPENAI_API_KEY         = credentials (unused for ollama)
 func FromEnv() (Config, bool) {
 	// Case- and space-insensitive: "Ollama" used to miss every case below and
@@ -269,6 +270,12 @@ func FromEnv() (Config, bool) {
 		BaseURL: os.Getenv("ARTEX_LLM_BASE_URL"),
 		Model:   os.Getenv("ARTEX_LLM_MODEL"),
 		Proxy:   strings.TrimSpace(os.Getenv("ARTEX_LLM_PROXY")),
+		// Session header name: endpoints like opencode zen's Go gateway reject a
+		// request with 400 MissingSessionID unless every call carries this header,
+		// and the environment path has no other way to name one (the stored
+		// profile field is UI-only). The value is the logical session id; a
+		// non-empty name with zero Options resolves to custom mode.
+		SessionHeaderKey: strings.TrimSpace(os.Getenv("ARTEX_LLM_SESSION_HEADER")),
 		// Streaming by default; ARTEX_LLM_STREAM=false/0/off explicitly switches to
 		// non-streaming.
 		Stream: !isFalsy(os.Getenv("ARTEX_LLM_STREAM")),

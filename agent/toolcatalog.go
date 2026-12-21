@@ -154,6 +154,32 @@ func ToolResolve() ToolResolveFunc {
 	return toolResolve
 }
 
+// ToolDeferralFunc names the tools of an already-resolved list whose schemas must
+// be withheld from the model: they stay callable through ExecuteExtraTool after a
+// SearchExtraTools lookup, and only their names are advertised. This is what keeps
+// a large bound tool set from being re-sent in full on every call. nil = none.
+// Wired in server/assembly.go from the tools table's deferred flag.
+type ToolDeferralFunc func(ctx context.Context, agentKey string, tools []actool.CoreTool) []string
+
+var (
+	toolDeferralMu sync.RWMutex
+	toolDeferral   ToolDeferralFunc
+)
+
+// SetToolDeferral installs (or, with nil, removes) the ToolDeferral hook.
+func SetToolDeferral(f ToolDeferralFunc) {
+	toolDeferralMu.Lock()
+	toolDeferral = f
+	toolDeferralMu.Unlock()
+}
+
+// ToolDeferral returns the current ToolDeferral hook, or nil when none is set.
+func ToolDeferral() ToolDeferralFunc {
+	toolDeferralMu.RLock()
+	defer toolDeferralMu.RUnlock()
+	return toolDeferral
+}
+
 // DecorateTool wraps t so Description()/InputSchema() report the DB overrides and
 // Call() injects scalar parameter defaults (from schema's "default" props) whenever
 // the model omitted them. Name/Prompt/permission/scheduler flags delegate to t, so

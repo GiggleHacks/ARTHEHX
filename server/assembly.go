@@ -332,6 +332,29 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool, trafficEnabled .
 	// interactive_shell is on, so Bash points at shell_open for interactive programs
 	// without ever referencing a tool that isn't injected (§14.1/§14.2).
 	const bashInteractiveShellNote = "\n\nPrograms that need [interactive input] (msfconsole / interactive ssh login / REPLs like mysql, psql, python / password or yes/no prompts / nc reverse shells) must not use Bash (it has no stdin and would hang); open an interactive session with shell_open instead (and shell_close when done). One-shot, non-interactive commands still use Bash."
+	// Withheld schemas for tools flagged deferred in the tools table: the tool stays
+	// in the list (callable through ExecuteExtraTool) and is advertised by name only,
+	// so a broad bound set does not re-send every schema on every call. Bound,
+	// enabled tools only — the same rows ToolResolve keeps, minus the ones that are
+	// never callable (shell hints).
+	agent.SetToolDeferral(func(_ context.Context, agentKey string, tools []actool.CoreTool) []string {
+		rows, err := pg.ListTools()
+		if err != nil {
+			return nil
+		}
+		present := make(map[string]bool, len(tools))
+		for _, t := range tools {
+			present[t.Name()] = true
+		}
+		var out []string
+		for _, row := range rows {
+			if !row.Deferred || !row.Enabled || row.Kind == "shell" || !present[row.Key] || !contains(row.Agents, agentKey) {
+				continue
+			}
+			out = append(out, row.Key)
+		}
+		return out
+	})
 	agent.SetToolResolve(func(ctx context.Context, agentKey string, tools []actool.CoreTool) []actool.CoreTool {
 		rows, err := pg.ListTools()
 		if err != nil {

@@ -36,6 +36,30 @@ func TestFromEnvProviderIsCaseInsensitive(t *testing.T) {
 	}
 }
 
+// The session header name comes from the environment so an endpoint that
+// mandates one (opencode zen's Go gateway answers 400 MissingSessionID without
+// x-opencode-session) can be configured without the UI.
+func TestFromEnvSessionHeader(t *testing.T) {
+	t.Setenv("ARTEX_LLM_PROVIDER", "openai")
+	t.Setenv("OPENAI_API_KEY", "sk-zen")
+	t.Setenv("ARTEX_LLM_BASE_URL", "https://opencode.ai/inference/go/openai/v1")
+	t.Setenv("ARTEX_LLM_MODEL", "deepseek-v4.1-flash")
+	t.Setenv("ARTEX_LLM_SESSION_HEADER", " x-opencode-session ")
+	c, ok := FromEnv()
+	if !ok || c.SessionHeaderKey != "x-opencode-session" {
+		t.Fatalf("session header = %q (ok=%v), want trimmed x-opencode-session", c.SessionHeaderKey, ok)
+	}
+	policy, err := c.CachePolicy()
+	if err != nil || policy.Platform != "opencode" || policy.SessionHeader != "x-opencode-session" {
+		t.Fatalf("policy = %+v, err = %v", policy, err)
+	}
+	t.Setenv("ARTEX_LLM_SESSION_HEADER", "")
+	c, ok = FromEnv()
+	if !ok || c.SessionHeaderKey != "" {
+		t.Fatalf("empty session header = %q", c.SessionHeaderKey)
+	}
+}
+
 func TestBedrockGatewayEnvDoesNotInheritPublicProviderKey(t *testing.T) {
 	t.Setenv("ARTEX_LLM_PROVIDER", "bedrock-gateway")
 	t.Setenv("ARTEX_LLM_BASE_URL", "https://gateway.example.com/bedrock")

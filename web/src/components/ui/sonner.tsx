@@ -42,6 +42,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
           toast: "cn-toast",
         },
       }}
+      // The approval alert opens top-right, under the header, so it never sits on
+      // the chat composer; toasts stay bottom-right (and clear the build stamp).
+      position="bottom-right"
+      offset={{ bottom: "1.5rem", right: "0.75rem" }}
+      mobileOffset={{ bottom: "6.5rem" }}
       {...props}
     />
   )

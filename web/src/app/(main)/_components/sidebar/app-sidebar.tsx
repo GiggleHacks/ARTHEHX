@@ -42,7 +42,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild>
+            <SidebarMenuButton asChild className="h-auto items-start py-1.5">
               <Link prefetch={false} href="/function/tasks" className="items-start">
                 {/* Collapsed to icons, the wordmark keeps only its initial. */}
                 <span className="hidden font-semibold text-base group-data-[collapsible=icon]:block">A</span>
