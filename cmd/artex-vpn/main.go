@@ -113,14 +113,47 @@ func validate(text string) error {
 
 // staging writes the config as a private copy under the interface name and
 // forces `Table = off`, so wg-quick only creates the device and address and
-// leaves routing to us.
-func staging(body string) (string, error) {
-	work := filepath.Join(profileDir, ifaceName+".conf")
+// leaves routing to us. The directive belongs inside [Interface]: wg-quick
+// hands the rest of the file to `wg setconf`, which rejects it elsewhere.
+func staging(body string) (string, error) { return stagingAs(body, ifaceName) }
+
+func stagingAs(body, name string) (string, error) {
+	work := filepath.Join(profileDir, name+".conf")
 	if !strings.Contains(body, "Table") {
-		if !strings.HasSuffix(body, "\n") {
-			body += "\n"
+		lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+		out := make([]string, 0, len(lines)+2)
+		inserted := false
+		hasAddr := strings.Contains(body, "Address")
+		test := name != ifaceName
+		for _, line := range lines {
+			// A second interface cannot share the profile ListenPort.
+			if test && strings.HasPrefix(strings.TrimSpace(line), "ListenPort") {
+				continue
+			}
+			out = append(out, line)
+			if !inserted && strings.TrimSpace(line) == "[Interface]" {
+				out = append(out, "Table = off")
+				// wg-quick only assigns an address from the config, and a
+				// tunnel without one cannot source a packet. Providers that
+				// omit it still NAT by key, so a fixed host address works.
+				if test {
+					out = append(out, "ListenPort = 0")
+				}
+				if !hasAddr {
+					// Distinct per device: test and live run side by side.
+					addr := "10.99.0.2/32"
+					if name != ifaceName {
+						addr = "10.99.0.3/32"
+					}
+					out = append(out, "Address = "+addr)
+				}
+				inserted = true
+			}
 		}
-		body += "Table = off\n"
+		if !inserted {
+			out = append(out, "Table = off")
+		}
+		body = strings.Join(out, "\n")
 	}
 	if err := os.WriteFile(work, []byte(body), 0o600); err != nil {
 		return "", fmt.Errorf("stage profile: %w", err)
@@ -146,20 +179,23 @@ func vpnBridges(ctx context.Context) []string {
 	return bridges
 }
 
-// bridgeSubnets maps each bridge to its IPv4 subnet, so marked traffic to a
+// bridgeSubnets maps each bridge to its linked subnet, so marked traffic to a
 // sibling container still resolves locally instead of leaving through the VPN.
+// The route table already holds the network form; addresses are host-prefixed.
 func bridgeSubnets(ctx context.Context, bridges []string) map[string]string {
-	out, err := run(ctx, "sh", "-c", `ip -o -4 addr show scope global | awk '{print $2, $4}'`)
+	out, err := run(ctx, "sh", "-c", `ip -o -4 route show proto kernel`)
 	if err != nil {
 		return nil
 	}
 	subnets := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) != 2 || !slices.Contains(bridges, fields[0]) {
+		if len(fields) < 3 || fields[1] != "dev" {
 			continue
 		}
-		subnets[fields[1]] = fields[0]
+		if slices.Contains(bridges, fields[2]) {
+			subnets[fields[0]] = fields[2]
+		}
 	}
 	return subnets
 }
@@ -197,21 +233,76 @@ func (s *server) setupRouting(ctx context.Context) (int, error) {
 			return 0, err
 		}
 	}
-	if _, err := run(ctx, "iptables", "-t", "nat", "-A", "POSTROUTING", "-o", ifaceName, "-j", "MASQUERADE"); err != nil {
+	// Source-NAT to the tunnel address, inserted before docker's per-bridge
+	// MASQUERADE rules: those pick the host's primary address, which the peer
+	// rejects. Fall back to MASQUERADE when the config brought no address.
+	if addr := ifaceAddress(ctx); addr != "" {
+		if _, err := run(ctx, "iptables", "-t", "nat", "-I", "POSTROUTING", "1", "-o", ifaceName,
+			"-j", "SNAT", "--to-source", addr); err != nil {
+			return 0, err
+		}
+	} else if _, err := run(ctx, "iptables", "-t", "nat", "-A", "POSTROUTING", "-o", ifaceName, "-j", "MASQUERADE"); err != nil {
 		return 0, err
 	}
 	// Tunnel MTU is smaller than the bridge's; clamp so large replies do not stall.
 	_, _ = run(ctx, "iptables", "-t", "mangle", "-A", "FORWARD", "-o", ifaceName, "-p", "tcp",
 		"--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu")
+	// The tunnel carries IPv4 only, and the bridges do not route IPv6 anyway:
+	// reject it fast so clients fall back instead of waiting for a timeout.
+	if _, err := run(ctx, "ip6tables", "-N", "ARTEX-VPN-KS6"); err == nil {
+		for _, bridge := range bridges {
+			_, _ = run(ctx, "ip6tables", "-A", "ARTEX-VPN-KS6", "-i", bridge, "-j", "REJECT")
+		}
+		_, _ = run(ctx, "ip6tables", "-I", "DOCKER-USER", "1", "-j", "ARTEX-VPN-KS6")
+	}
 	return len(bridges), nil
+}
+
+// ifaceAddress is the tunnel's own IPv4 address, if the profile assigned one.
+func ifaceAddress(ctx context.Context) string {
+	out, err := run(ctx, "sh", "-c", "ip -4 -o addr show "+ifaceName+" | awk '{print $4}' | cut -d/ -f1")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
 
 // clearRouting undoes setupRouting. Every removal is best-effort: a half-applied
 // state must never block the next attempt.
 func (s *server) clearRouting(ctx context.Context) {
-	_, _ = run(ctx, "ip", "rule", "del", "fwmark", fmt.Sprintf("%#x/%#x", routeMark, routeMask),
-		"table", routeTbl, "priority", rulePrio)
+	// Delete by table rather than by exact text: a rule left by an earlier
+	// version must not survive and block `ip rule add` with EEXIST.
+	for range 8 {
+		out, err := run(ctx, "sh", "-c", `ip -4 rule show | grep -E 'lookup (600|artexvpn)\b'`)
+		if err != nil || out == "" {
+			break
+		}
+		fields := strings.Fields(strings.Split(out, "\n")[0])
+		prio := ""
+		// `ip rule show` prints the priority as a leading "1234:" token.
+		if len(fields) > 0 && strings.HasSuffix(fields[0], ":") {
+			prio = strings.TrimSuffix(fields[0], ":")
+		}
+		for i, f := range fields {
+			if f == "priority" || f == "pref" {
+				prio = fields[i+1]
+			}
+		}
+		if prio == "" {
+			break
+		}
+		if _, err := run(ctx, "ip", "rule", "del", "priority", prio); err != nil {
+			break
+		}
+	}
 	_, _ = run(ctx, "ip", "route", "flush", "table", routeTbl)
+	for range 8 {
+		if _, err := run(ctx, "ip6tables", "-D", "DOCKER-USER", "-j", "ARTEX-VPN-KS6"); err != nil {
+			break
+		}
+	}
+	_, _ = run(ctx, "ip6tables", "-F", "ARTEX-VPN-KS6")
+	_, _ = run(ctx, "ip6tables", "-X", "ARTEX-VPN-KS6")
 	for _, bridge := range vpnBridges(ctx) {
 		for range 8 {
 			if _, err := run(ctx, "iptables", "-t", "mangle", "-D", "PREROUTING", "-i", bridge,
@@ -222,6 +313,15 @@ func (s *server) clearRouting(ctx context.Context) {
 	}
 	for range 8 {
 		if _, err := run(ctx, "iptables", "-t", "nat", "-D", "POSTROUTING", "-o", ifaceName, "-j", "MASQUERADE"); err != nil {
+			break
+		}
+	}
+	for range 8 {
+		out, err := run(ctx, "iptables", "-t", "nat", "-S", "POSTROUTING")
+		if err != nil || !strings.Contains(out, "-o "+ifaceName+" -j SNAT") {
+			break
+		}
+		if _, err := run(ctx, "iptables", "-t", "nat", "-D", "POSTROUTING", "-o", ifaceName, "-j", "SNAT", "--to-source", ifaceAddress(ctx)); err != nil {
 			break
 		}
 	}
@@ -288,10 +388,10 @@ func hostIP(ctx context.Context) string {
 	return strings.TrimSpace(out)
 }
 
-// exitIP asks a public echo service which address it sees. Connecting out from
-// the host does not use the mark, so the interface is named explicitly.
-func exitIP(ctx context.Context) (string, error) {
-	out, err := run(ctx, "curl", "-fsS", "--max-time", "12", "--interface", ifaceName, "https://api.ipify.org")
+// exitIP asks a public echo service which address it sees. Host traffic carries
+// no mark, so the device is named explicitly; the test passes its own.
+func exitIP(ctx context.Context, dev string) (string, error) {
+	out, err := run(ctx, "curl", "-fsS", "--max-time", "12", "--interface", dev, "https://api.ipify.org")
 	if err != nil {
 		return "", err
 	}
@@ -300,6 +400,22 @@ func exitIP(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unexpected answer %q", ip)
 	}
 	return ip, nil
+}
+
+// probe retries the exit check: the first handshake after a fresh device, or
+// right after a restart, can need a couple of seconds before replies arrive.
+func probe(ctx context.Context, dev string, tries int) (string, error) {
+	var err error
+	for i := range tries {
+		var ip string
+		if ip, err = exitIP(ctx, dev); err == nil {
+			return ip, nil
+		}
+		if i < tries-1 {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	return "", err
 }
 
 func endpointOf(body string) string {
@@ -336,8 +452,12 @@ func (s *server) connect(ctx context.Context, name string, killSwitch bool) erro
 	}
 	bridges, err := s.setupRouting(ctx)
 	if err != nil || bridges == 0 {
+		if err != nil {
+			s.st.LastError = "routing could not be installed: " + err.Error()
+		} else {
+			s.st.LastError = "no container bridges to route; tunnel rolled back"
+		}
 		s.teardown(ctx)
-		s.st.LastError = "routing could not be installed; tunnel rolled back"
 		s.saveState()
 		return errors.New(s.st.LastError)
 	}
@@ -356,7 +476,8 @@ func (s *server) connect(ctx context.Context, name string, killSwitch bool) erro
 			return fmt.Errorf("kill switch: %w", err)
 		}
 	}
-	if ip, err := exitIP(ctx); err == nil {
+	// A failed probe is not a failed tunnel; the handshake just takes a moment.
+	if ip, err := probe(ctx, ifaceName, 4); err == nil {
 		s.st.ExitIP = ip
 	}
 	s.saveState()
@@ -436,6 +557,14 @@ func main() {
 	}
 	s := &server{token: strings.TrimSpace(os.Getenv("ARTEX_VPN_TOKEN"))}
 	s.loadState()
+	// The device does not survive a reboot, so a state file claiming a
+	// connection cannot be trusted until the status call proves it.
+	if _, err := run(context.Background(), "wg", "show", ifaceName); err != nil {
+		s.st.Connected = false
+		s.st.KillSwitch = false
+		s.st.ExitIP = ""
+		s.saveState()
+	}
 	addr := strings.TrimSpace(os.Getenv("ARTEX_VPN_ADDR"))
 	if addr == "" {
 		addr = "0.0.0.0:8790"
@@ -463,7 +592,10 @@ func main() {
 		}
 		names := []string{}
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") || e.Name() == ifaceName+".conf" {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
+				continue
+			}
+			if name := strings.TrimSuffix(e.Name(), ".conf"); name == ifaceName || name == "artextest" {
 				continue
 			}
 			names = append(names, strings.TrimSuffix(e.Name(), ".conf"))
@@ -554,9 +686,22 @@ func main() {
 			writeJSON(w, 404, map[string]any{"error": "unknown profile"})
 			return
 		}
-		// The test never disturbs a live tunnel: it uses its own device, and
-		// only checks that the handshake and the route work.
-		work, err := staging(string(raw))
+		// The profile that is already up has no second device to spare: the
+		// server pins the client address to this key, so a parallel test
+		// interface would be dropped. Measure the live path instead.
+		if s.st.Connected && s.st.Profile == req.Name {
+			started := time.Now()
+			ip, err := probe(ctx, ifaceName, 3)
+			latency := time.Since(started).Milliseconds()
+			if err != nil {
+				writeJSON(w, 200, map[string]any{"ok": false, "error": "live tunnel: " + err.Error()})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "exit_ip": ip, "latency_ms": latency, "host_ip": s.st.HostIP})
+			return
+		}
+		// Otherwise the check uses its own device and leaves a live tunnel alone.
+		work, err := stagingAs(string(raw), "artextest")
 		if err != nil {
 			writeJSON(w, 500, map[string]any{"error": err.Error()})
 			return
@@ -567,7 +712,7 @@ func main() {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": out})
 			return
 		}
-		ip, err := exitIP(ctx)
+		ip, err := probe(ctx, "artextest", 3)
 		latency := time.Since(started).Milliseconds()
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "tunnel came up but no answer: " + err.Error()})
