@@ -111,6 +111,15 @@ func validate(text string) error {
 	return nil
 }
 
+// haveResolvconf reports whether wg-quick can apply a DNS= line at all: it
+// shells out to resolvconf. The image ships openresolv, but a bare host may
+// not, and wg-quick fails only after the device is up and then tears it down
+// again, so the line has to be dropped instead of the whole profile.
+var haveResolvconf = sync.OnceValue(func() bool {
+	_, err := exec.LookPath("resolvconf")
+	return err == nil
+})
+
 // staging writes the config as a private copy under the interface name and
 // forces `Table = off`, so wg-quick only creates the device and address and
 // leaves routing to us. The directive belongs inside [Interface]: wg-quick
@@ -119,42 +128,47 @@ func staging(body string) (string, error) { return stagingAs(body, ifaceName) }
 
 func stagingAs(body, name string) (string, error) {
 	work := filepath.Join(profileDir, name+".conf")
-	if !strings.Contains(body, "Table") {
-		lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
-		out := make([]string, 0, len(lines)+2)
-		inserted := false
-		hasAddr := strings.Contains(body, "Address")
-		test := name != ifaceName
-		for _, line := range lines {
-			// A second interface cannot share the profile ListenPort.
-			if test && strings.HasPrefix(strings.TrimSpace(line), "ListenPort") {
-				continue
-			}
-			out = append(out, line)
-			if !inserted && strings.TrimSpace(line) == "[Interface]" {
-				out = append(out, "Table = off")
-				// wg-quick only assigns an address from the config, and a
-				// tunnel without one cannot source a packet. Providers that
-				// omit it still NAT by key, so a fixed host address works.
-				if test {
-					out = append(out, "ListenPort = 0")
-				}
-				if !hasAddr {
-					// Distinct per device: test and live run side by side.
-					addr := "10.99.0.2/32"
-					if name != ifaceName {
-						addr = "10.99.0.3/32"
-					}
-					out = append(out, "Address = "+addr)
-				}
-				inserted = true
-			}
+	addTable := !strings.Contains(body, "Table")
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	out := make([]string, 0, len(lines)+2)
+	inserted := false
+	hasAddr := strings.Contains(body, "Address")
+	test := name != ifaceName
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		// A second interface cannot share the profile ListenPort.
+		if test && strings.HasPrefix(trimmed, "ListenPort") {
+			continue
 		}
-		if !inserted {
+		// Without resolvconf wg-quick cannot apply DNS and rolls the device
+		// back; the host's own resolvers still answer, so the line goes.
+		if key, _, ok := strings.Cut(trimmed, "="); ok && strings.EqualFold(strings.TrimSpace(key), "DNS") && !haveResolvconf() {
+			continue
+		}
+		out = append(out, line)
+		if addTable && !inserted && trimmed == "[Interface]" {
 			out = append(out, "Table = off")
+			// wg-quick only assigns an address from the config, and a
+			// tunnel without one cannot source a packet. Providers that
+			// omit it still NAT by key, so a fixed host address works.
+			if test {
+				out = append(out, "ListenPort = 0")
+			}
+			if !hasAddr {
+				// Distinct per device: test and live run side by side.
+				addr := "10.99.0.2/32"
+				if name != ifaceName {
+					addr = "10.99.0.3/32"
+				}
+				out = append(out, "Address = "+addr)
+			}
+			inserted = true
 		}
-		body = strings.Join(out, "\n")
 	}
+	if addTable && !inserted {
+		out = append(out, "Table = off")
+	}
+	body = strings.Join(out, "\n")
 	if err := os.WriteFile(work, []byte(body), 0o600); err != nil {
 		return "", fmt.Errorf("stage profile: %w", err)
 	}
@@ -389,17 +403,27 @@ func hostIP(ctx context.Context) string {
 }
 
 // exitIP asks a public echo service which address it sees. Host traffic carries
-// no mark, so the device is named explicitly; the test passes its own.
+// no mark, so the device is named explicitly; the test passes its own. The
+// service is addressed by IP and never by name: a test device is staged with
+// `Table = off`, so the provider's DNS server — which is only reachable through
+// the tunnel — cannot be resolved there, and a provider config that hands out
+// its own resolver would otherwise fail the check before it sends a packet.
 func exitIP(ctx context.Context, dev string) (string, error) {
-	out, err := run(ctx, "curl", "-fsS", "--max-time", "12", "--interface", dev, "https://api.ipify.org")
+	out, err := run(ctx, "curl", "-fsS", "--max-time", "12", "--interface", dev, "https://1.1.1.1/cdn-cgi/trace")
 	if err != nil {
 		return "", err
 	}
-	ip := strings.TrimSpace(out)
-	if net.ParseIP(ip) == nil {
-		return "", fmt.Errorf("unexpected answer %q", ip)
+	for _, line := range strings.Split(out, "\n") {
+		ip, ok := strings.CutPrefix(strings.TrimSpace(line), "ip=")
+		if !ok {
+			continue
+		}
+		if net.ParseIP(ip) == nil {
+			return "", fmt.Errorf("unexpected answer %q", ip)
+		}
+		return ip, nil
 	}
-	return ip, nil
+	return "", errors.New("exit check answered without an address")
 }
 
 // probe retries the exit check: the first handshake after a fresh device, or
@@ -420,7 +444,7 @@ func probe(ctx context.Context, dev string, tries int) (string, error) {
 
 func endpointOf(body string) string {
 	for _, line := range strings.Split(body, "\n") {
-		if key, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok && strings.EqualFold(key, "Endpoint") {
+		if key, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok && strings.EqualFold(strings.TrimSpace(key), "Endpoint") {
 			return strings.TrimSpace(value)
 		}
 	}

@@ -11,8 +11,10 @@ RUN set -eu; \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/artex-vpn ./cmd/artex-vpn
 
 FROM debian:bookworm-slim
+# openresolv provides the resolvconf that wg-quick shells out to for a config's
+# DNS= line; without it wg-quick fails after the device is already up.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      wireguard-tools iproute2 iptables curl ca-certificates procps \
+      wireguard-tools iproute2 iptables curl ca-certificates procps openresolv \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/artex-vpn /usr/local/bin/artex-vpn
 ENTRYPOINT ["/usr/local/bin/artex-vpn"]
