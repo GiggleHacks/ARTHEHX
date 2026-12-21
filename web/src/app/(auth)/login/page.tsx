@@ -6,12 +6,12 @@ import { useRouter } from "next/navigation";
 
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 
-import { AsciiLogo } from "@/components/ascii-logo";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAppVersion } from "@/hooks/use-app-version";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
@@ -25,6 +25,7 @@ export default function LoginPage() {
   const { open: termsOpen, readToEnd } = state.terms;
   const { checking, submitting: loading, error } = state.status;
   const termsBodyRef = useRef<HTMLDivElement>(null);
+  const { label } = useAppVersion();
 
   // Scroll to the bottom of the terms (including when everything fits without scrolling) to unlock "Agree".
   function handleTermsScroll() {
@@ -103,7 +104,7 @@ export default function LoginPage() {
           <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
-          <AsciiLogo className="relative text-[10px] text-primary-foreground" />
+          <div className="relative flex flex-col items-center gap-1 text-white"><span className="font-semibold text-3xl tracking-tight">ArtHEHx</span><span className="font-mono text-white/70 text-xs">{label}</span></div>
         </div>
       </div>
 

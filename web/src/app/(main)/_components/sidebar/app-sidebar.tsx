@@ -13,8 +13,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { AsciiLogo } from "@/components/ascii-logo";
 import { APP_CONFIG } from "@/config/app-config";
+import { useAppVersion } from "@/hooks/use-app-version";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -35,6 +35,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   const variant = isSynced ? sidebarVariant : props.variant;
   const collapsible = isSynced ? sidebarCollapsible : props.collapsible;
+  const { label } = useAppVersion();
 
   return (
     <Sidebar {...props} variant={variant} collapsible={collapsible}>
@@ -43,10 +44,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenuItem>
             <SidebarMenuButton asChild>
               <Link prefetch={false} href="/function/tasks">
-                {/* The wordmark spells the name already, so the label is only rendered open. */}
-                <AsciiLogo className="hidden text-[6px] group-data-[collapsible=icon]:block" compact />
-                <AsciiLogo className="text-[6px] text-sidebar-foreground group-data-[collapsible=icon]:hidden" />
+                {/* Collapsed to icons, the wordmark keeps only its initial. */}
+                <span className="hidden font-semibold text-base group-data-[collapsible=icon]:block">A</span>
                 <span className="font-semibold text-base group-data-[collapsible=icon]:hidden">{APP_CONFIG.name}</span>
+                <span className="font-mono text-[10px] text-muted-foreground group-data-[collapsible=icon]:hidden">
+                  {label}
+                </span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
