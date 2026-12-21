@@ -69,6 +69,21 @@ export const MODEL_CATALOG: readonly ModelPreset[] = [
     suggestedBaseUrl: "https://api.deepseek.com/v1",
   },
   {
+    name: "DeepSeek V4.1 Flash Uncensored (Venice)",
+    id: "deepseek-v4-1-flash-1017-uncensored",
+    format: "compatible",
+    contextK: 1000,
+    maxOutput: 65536,
+    suggestedBaseUrl: "https://api.venice.ai/api/v1",
+  },
+  {
+    name: "Venice Uncensored 1.2",
+    id: "venice-uncensored-1-2",
+    format: "compatible",
+    contextK: 128,
+    suggestedBaseUrl: "https://api.venice.ai/api/v1",
+  },
+  {
     name: "Qwen 3.6 Plus",
     id: "qwen3.6-plus",
     format: "compatible",

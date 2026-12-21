@@ -3005,5 +3005,6 @@
   "PoE L{level}": "PoE cấp {level}",
   "Optional - empty means no password": "Tùy chọn - để trống nghĩa là không có mật khẩu",
   "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "Lần đầu dùng ArtHEHx? Token setup đã được điền sẵn. Đặt mật khẩu tùy độ dài, hoặc để trống để đăng nhập không cần mật khẩu.",
-  "Start here": "Bắt đầu tại đây"
+  "Start here": "Bắt đầu tại đây",
+  "Paste your key, then Test connection: the model list loads from the provider and opens here.": "Dán khóa của bạn rồi nhấn Kiểm tra kết nối: danh sách mô hình được tải từ nhà cung cấp và mở tại đây."
 }

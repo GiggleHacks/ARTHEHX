@@ -506,6 +506,9 @@ function ProfileSheet({
       if (r.ok && r.models && r.models.length > 0) {
         dispatch({ type: "modelsLoaded", models: r.models, limits: r.limits, silent });
         if (!silent) toast.success(t("Loaded {count} models", { count: r.models.length }));
+        // A test-triggered load exists to be picked from: show the list right
+        // away instead of leaving the button as the only way in.
+        if (silent && !model.trim()) dispatch({ type: "modelsOpenChanged", open: true });
       } else if (!silent) {
         toast.error(t("Failed to load models: {error}", { error: r.error ?? t("no models returned") }));
       }
@@ -1224,6 +1227,11 @@ function ProfileSheet({
                 )}
               </Popover>
             </div>
+            {models.length === 0 && (
+              <p className="text-muted-foreground text-xs">
+                {t("Paste your key, then Test connection: the model list loads from the provider and opens here.")}
+              </p>
+            )}
             <ProfileWindowHint info={windowInfo} onUse={() => dispatch({ type: "useSuggestedContext" })} />
           </div>
 

@@ -3005,5 +3005,6 @@
   "PoE L{level}": "PoE düzeyi {level}",
   "Optional - empty means no password": "Isteğe bağlı - boş, parola yok demektir",
   "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "ArtHEHx'i ilk kez mi kullanıyorsunuz? Kurulum token'i sizin için dolduruldu. Herhangi bir uzunlukta parola belirleyin veya parolasız giriş için boş bırakın.",
-  "Start here": "Buradan başla"
+  "Start here": "Buradan başla",
+  "Paste your key, then Test connection: the model list loads from the provider and opens here.": "Anahtarınızı yapıştırın, ardından Bağlantıyı test et'e basın: model listesi sağlayıcıdan yüklenir ve burada açılır."
 }
