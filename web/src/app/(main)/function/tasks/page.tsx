@@ -190,7 +190,7 @@ function taskDuration(task: Task, nowSec: number): number {
 
 // deleteDetails takes only the countable part of the result so callers can pass an
 // aggregate accumulated over a bulk delete.
-type DeleteCounts = Omit<DeleteTaskResult, "deleted" | "cleanup_warning">;
+type DeleteCounts = Omit<DeleteTaskResult, "deleted" | "cleanup_warning" | "traffic_cleanup_queued">;
 
 function deleteDetails(result: DeleteCounts): string[] {
   const details: string[] = [];
@@ -206,6 +206,7 @@ function deleteDetails(result: DeleteCounts): string[] {
 
 function deleteSummary(result: DeleteTaskResult): string {
   const details = deleteDetails(result);
+  if (result.traffic_cleanup_queued) details.push(t("traffic cleanup continues in the background"));
   return details.length > 0 ? t("Task deleted ({details})", { details: details.join(", ") }) : t("Task deleted");
 }
 
@@ -608,6 +609,7 @@ export default function TasksPage() {
       const deleted: string[] = [];
       const failed: { id: string; message: string }[] = [];
       const warnings: string[] = [];
+      let trafficQueued = false;
 
       for (const id of ids) {
         try {
@@ -618,6 +620,7 @@ export default function TasksPage() {
           total.files_deleted = total.files_deleted || r.files_deleted;
           total.findings_deleted += r.findings_deleted;
           total.llm_records_deleted += r.llm_records_deleted;
+          trafficQueued = trafficQueued || Boolean(r.traffic_cleanup_queued);
           if (r.cleanup_warning) warnings.push(`#${id}: ${r.cleanup_warning}`);
           deleted.push(id);
         } catch (e) {
@@ -629,6 +632,7 @@ export default function TasksPage() {
       if (deleted.length > 0) {
         dispatch({ type: "tasksDeselected", ids: deleted });
         const details = deleteDetails(total);
+        if (trafficQueued) details.push(t("traffic cleanup continues in the background"));
         const summary =
           details.length > 0
             ? t("Deleted {count} tasks ({details})", { count: deleted.length, details: details.join(", ") })

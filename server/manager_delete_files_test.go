@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Autumn-27/artex/agent"
 	pgdb "github.com/Autumn-27/artex/db"
@@ -306,6 +307,61 @@ FOR EACH ROW WHEN (OLD.id = %d) EXECUTE FUNCTION %s()`, triggerName, taskID, fun
 	var trafficRows int
 	if err := tr.DB().QueryRow(`SELECT COUNT(*) FROM exchanges WHERE host=?`, host).Scan(&trafficRows); err != nil || trafficRows != 1 {
 		t.Fatalf("traffic index was not restored: rows=%d err=%v", trafficRows, err)
+	}
+}
+
+func TestManagerDeleteTaskDeferredTrafficReturnsBeforeTrafficCleanup(t *testing.T) {
+	dataDir := t.TempDir()
+	m, err := NewManager(dataDir, "")
+	if err != nil {
+		pgdb.SkipPGUnavailable(t, err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+
+	task, err := m.CreateTask("deferred traffic delete", "deferred traffic delete", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskID := mustTaskID(t, task.ID)
+	t.Cleanup(func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) })
+
+	host := fmt.Sprintf("delete-deferred-%d.example.test", taskID)
+	if _, err := m.Assets().UpsertHTTPService(pgdb.UpsertHTTPServiceReq{URL: "https://" + host, TaskID: taskID}); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := traffic.Open(filepath.Join(dataDir, "traffic"), "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.traffic = tr
+	if _, err := tr.DB().Exec(`INSERT INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
+VALUES(?,?,?,?,?,?,?,?,?,?,?)`, "1-0001", 1, host, "GET", "/", "https://"+host+"/", 200, "text/plain", 0, 0, host+"/GET/1-0001"); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := m.DeleteTask(task.ID, DeleteTaskOptions{DeleteTraffic: true, DeferTraffic: true})
+	if err != nil {
+		t.Fatalf("deferred delete failed: %v", err)
+	}
+	if !result.TrafficCleanupQueued {
+		t.Fatal("expected TrafficCleanupQueued=true")
+	}
+	if got, err := m.pg.GetTask(taskID); err != nil || got != nil {
+		t.Fatalf("task row still present after deferred delete: task=%+v err=%v", got, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var left int
+		if err := tr.DB().QueryRow(`SELECT COUNT(*) FROM exchanges WHERE id=?`, "1-0001").Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if left == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background traffic cleanup did not remove the exchange")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

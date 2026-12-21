@@ -262,18 +262,25 @@ type DeleteTaskOptions struct {
 	DeleteFiles      bool `json:"delete_files"`
 	DeleteFindings   bool `json:"delete_findings"`
 	DeleteLLMRecords bool `json:"delete_llm_records"`
+	// DeferTraffic runs the traffic index cleanup after the PostgreSQL delete
+	// commits, in the background. The HTTP handler sets it so deleting a task
+	// with a huge captured-traffic index no longer holds the request and the
+	// database transaction open for minutes. Direct callers (and tests) keep the
+	// fully synchronous, rollback-on-failure path.
+	DeferTraffic bool `json:"-"`
 }
 
 // DeleteTaskResult makes destructive cleanup auditable to API callers.
 type DeleteTaskResult struct {
-	Deleted           string `json:"deleted"`
-	AssetsDeleted     int64  `json:"assets_deleted"`
-	AssetsDetached    int64  `json:"assets_detached"`
-	TrafficDeleted    int64  `json:"traffic_deleted"`
-	FilesDeleted      bool   `json:"files_deleted"`
-	FindingsDeleted   int64  `json:"findings_deleted"`
-	LLMRecordsDeleted int64  `json:"llm_records_deleted"`
-	CleanupWarning    string `json:"cleanup_warning,omitempty"`
+	Deleted              string `json:"deleted"`
+	AssetsDeleted        int64  `json:"assets_deleted"`
+	AssetsDetached       int64  `json:"assets_detached"`
+	TrafficDeleted       int64  `json:"traffic_deleted"`
+	FilesDeleted         bool   `json:"files_deleted"`
+	FindingsDeleted      int64  `json:"findings_deleted"`
+	LLMRecordsDeleted    int64  `json:"llm_records_deleted"`
+	TrafficCleanupQueued bool   `json:"traffic_cleanup_queued,omitempty"`
+	CleanupWarning       string `json:"cleanup_warning,omitempty"`
 }
 
 // Manager owns the PostgreSQL data source (asset graph + every task's exploration
@@ -359,13 +366,13 @@ const (
 	settingAgentTrafficBinding = "agent_traffic_binding"
 	// settingAutoApprove is "approve everything, from now on": the interceptor
 	// accepts each new ask itself, decided by auto, instead of waiting for a click.
-	settingAutoApprove = "auto_approve"
-	settingWebSearchOn         = "web_search_enabled"
-	settingWebSearchBackend    = "web_search_backend"
-	settingBraveKey            = "brave_search_api_key"
-	settingTavilyKey           = "tavily_search_api_key"
-	settingKeenableKey         = "keenable_search_api_key"
-	settingWebSearchProxy      = "web_search_proxy"
+	settingAutoApprove      = "auto_approve"
+	settingWebSearchOn      = "web_search_enabled"
+	settingWebSearchBackend = "web_search_backend"
+	settingBraveKey         = "brave_search_api_key"
+	settingTavilyKey        = "tavily_search_api_key"
+	settingKeenableKey      = "keenable_search_api_key"
+	settingWebSearchProxy   = "web_search_proxy"
 	// settingGlobalProxy is the global egress proxy for all target traffic
 	// (http/https/socks5). Empty = direct. Distinct from web_search_proxy (which
 	// only routes the search backend) and the per-profile LLM proxy.
@@ -2063,10 +2070,18 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 	}
 
 	var trafficStage *traffic.HostDeleteStage
+	var asyncTrafficHosts []string
 	var prepare func(pgdb.TaskDeletePreparation) error
 	if opts.DeleteTraffic && m.traffic != nil {
 		prepare = func(p pgdb.TaskDeletePreparation) error {
 			if len(p.TrafficHosts) == 0 {
+				return nil
+			}
+			if opts.DeferTraffic {
+				// Capture the exact hosts inside the locked task-delete transaction,
+				// but do not delete the (potentially enormous) traffic index while
+				// holding the Postgres row lock and the HTTP request open.
+				asyncTrafficHosts = append([]string(nil), p.TrafficHosts...)
 				return nil
 			}
 			trafficStage, err = m.traffic.StageDeleteHostsExact(p.TrafficHosts)
@@ -2105,6 +2120,18 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 		}
 	}
 	m.forgetTask(id, n)
+	if len(asyncTrafficHosts) > 0 {
+		result.TrafficCleanupQueued = true
+		hosts := append([]string(nil), asyncTrafficHosts...)
+		go func() {
+			deleted, err := m.traffic.DeleteHostsExact(hosts)
+			if err != nil {
+				log.Printf("[task-delete] background traffic cleanup for task %s failed: %v", id, err)
+				return
+			}
+			log.Printf("[task-delete] background traffic cleanup for task %s deleted %d records", id, deleted)
+		}()
+	}
 	if err := errors.Join(finalizeErrs...); err != nil {
 		return result, &taskDeleteCommittedError{err: err}
 	}

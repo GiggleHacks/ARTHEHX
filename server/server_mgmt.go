@@ -244,6 +244,10 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
 		return
 	}
+	// Traffic cleanup can take minutes on a task that captured gigabytes of
+	// traffic. Delete the task row first, then let the traffic index catch up in
+	// the background so the task actually disappears from the console.
+	opts.DeferTraffic = true
 	if !s.beginTaskDelete(id) {
 		writeErr(w, http.StatusConflict, "task is being deleted")
 		return

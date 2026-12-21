@@ -93,6 +93,7 @@ export interface DeleteTaskResult {
   files_deleted: boolean;
   findings_deleted: number;
   llm_records_deleted: number;
+  traffic_cleanup_queued?: boolean;
   cleanup_warning?: string;
 }
 

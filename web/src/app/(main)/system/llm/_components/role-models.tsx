@@ -10,55 +10,31 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { queryKeys } from "@/lib/query/keys";
 import type { Agent, LLMProfile } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 const FOLLOW = "__follow__";
+const MIXED = "__mixed__";
 
-// Roles that matter operationally. Built-in orchestration agents run tasks;
-// every other agent (built-in chat assistants and custom agents) can be picked
-// from the Chat page.
-const TASK_ROLES: { key: string; label: string; hint: string }[] = [
-  {
-    key: "planner",
-    label: t("Planner"),
-    hint: t("Plans exploration rounds for tasks and spawns worker sub-agents."),
-  },
-  {
-    key: "worker",
-    label: t("Worker (sub-agents)"),
-    hint: t("Executes each intent the planner assigns, including spawned subtasks."),
-  },
-  {
-    key: "mainagent",
-    label: t("Main agent"),
-    hint: t("Handles human hints and main-conversation turns inside a task."),
-  },
-];
+// The task automation roles that run underneath a chat: the orchestrator's
+// sub-agents. One selection here binds every one of them at once.
+const SUB_AGENT_KEYS = ["goals", "planner", "worker", "mainagent", "reporter", "retester"];
+
+const SUB_AGENT_NAMES = ["Goal Decomposer", "Planner", "Worker", "Task Main", "Report writer", "Vulnerability Retest"];
 
 function effortLabel(profile: LLMProfile | undefined): string {
   if (!profile) return "-";
   const effort = profile.reasoning_effort?.trim();
   const thinking = profile.thinking_type?.trim();
-  const parts: string[] = [];
-  parts.push(t("Effort: {effort}", { effort: effort ? effort : t("not sent (provider default)") }));
+  const parts = [t("Effort: {effort}", { effort: effort ? effort : t("provider default") })];
   if (thinking) parts.push(t("Thinking: {thinking}", { thinking }));
   return parts.join(" · ");
 }
 
-function ProfileSummary({ profile, bound }: { profile?: LLMProfile; bound: LLMProfile | undefined }) {
-  if (!profile) {
-    return (
-      <span className="text-destructive text-xs">
-        {t("No active profile - pick a profile on the Model profiles tab.")}
-      </span>
-    );
-  }
+function profileLine(profile: LLMProfile | undefined) {
+  if (!profile) return <span className="text-destructive text-xs">{t("No active profile")}</span>;
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-      <Badge variant="outline" className="font-mono text-[10px]">
-        {bound ? t("Bound") : t("Active profile")}
-      </Badge>
       <span className="font-medium">{profile.name}</span>
       <code className="font-mono text-muted-foreground">{profile.model}</code>
       <span className="text-muted-foreground">{effortLabel(profile)}</span>
@@ -66,96 +42,89 @@ function ProfileSummary({ profile, bound }: { profile?: LLMProfile; bound: LLMPr
   );
 }
 
-function RoleRow({
-  agent,
-  profiles,
-  activeProfile,
-  onBind,
-  saving,
-}: {
-  agent: Agent;
-  profiles: LLMProfile[];
-  activeProfile: LLMProfile | undefined;
-  onBind: (agent: Agent, profileId: number | null) => void;
-  saving: boolean;
-}) {
-  const boundId = agent.llm_profile_id != null ? Number(agent.llm_profile_id) : null;
-  const bound = boundId != null ? profiles.find((p) => Number(p.id) === boundId) : undefined;
-  const effective = bound ?? activeProfile;
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center md:justify-between">
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium text-sm">{agent.name}</span>
-          <Badge variant="outline" className="font-mono text-[10px]">
-            {agent.key}
-          </Badge>
-        </div>
-        <ProfileSummary profile={effective} bound={bound} />
-      </div>
-      <Select
-        value={boundId != null ? String(boundId) : FOLLOW}
-        disabled={saving}
-        onValueChange={(v) => onBind(agent, v === FOLLOW ? null : Number(v))}
-      >
-        <SelectTrigger className="h-8 w-full md:w-72">
-          <SelectValue placeholder={t("Follow active profile")} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={FOLLOW}>
-            {activeProfile
-              ? t("Follow active profile ({name} · {model})", { name: activeProfile.name, model: activeProfile.model })
-              : t("Follow active profile")}
-          </SelectItem>
-          {profiles.map((p) => (
-            <SelectItem key={p.id} value={String(p.id)}>
-              {p.name} · {p.model}
-              {p.reasoning_effort ? ` · ${p.reasoning_effort}` : ""}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-// RoleModels makes the model and effort used by Chat and by every task
-// sub-agent explicit, and lets the operator bind a different LLM profile per
-// role without leaving the LLM page. Saves go through the same per-agent
-// binding the Agent editor uses (agents.llm_profile_id).
 export function RoleModelsPanel({ profiles }: { readonly profiles: LLMProfile[] }) {
   const queryClient = useQueryClient();
-  const agentsQuery = useQuery({ queryKey: ["agents"], queryFn: api.agents });
-  const [savingKey, setSavingKey] = React.useState<string>("");
+  const agentsQuery = useQuery({ queryKey: queryKeys.agents(), queryFn: api.agents });
+  const [saving, setSaving] = React.useState<"main" | "sub" | "">("");
   const agents = agentsQuery.data ?? [];
   const activeProfile = profiles.find((p) => p.is_default);
 
-  const byKey = React.useMemo(() => new Map(agents.map((a) => [a.key, a])), [agents]);
-  const chatAgents = React.useMemo(
-    () => agents.filter((a) => !["planner", "worker", "mainagent", "goals"].includes(a.key)),
-    [agents],
-  );
+  const subAgents = React.useMemo(() => {
+    const byKey = new Map(agents.map((a) => [a.key, a]));
+    return SUB_AGENT_KEYS.map((key) => byKey.get(key)).filter((a): a is Agent => Boolean(a));
+  }, [agents]);
 
-  async function bind(agent: Agent, profileId: number | null) {
-    setSavingKey(agent.key);
+  const chatAgents = React.useMemo(() => agents.filter((a) => !SUB_AGENT_KEYS.includes(a.key)), [agents]);
+
+  // Sub-agents are either all bound to one profile or all following the main
+  // active profile. If old per-agent bindings disagree, surface "Mixed" until
+  // the operator picks one.
+  const subProfileIds = React.useMemo(
+    () => new Set(subAgents.map((a) => (a.llm_profile_id != null ? String(a.llm_profile_id) : null))),
+    [subAgents],
+  );
+  const subMixed = subProfileIds.size > 1;
+  const onlySub = subProfileIds.size === 1 ? [...subProfileIds][0] : null;
+  const subValue = subMixed ? MIXED : (onlySub ?? FOLLOW);
+  const subProfile = onlySub ? profiles.find((p) => String(p.id) === onlySub) : undefined;
+  const effectiveSub = subProfile ?? activeProfile;
+
+  async function refresh() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.llmProfiles() }),
+      queryClient.invalidateQueries({ queryKey: ["llm-health"] }),
+    ]);
+  }
+
+  async function saveMain(profileId: number) {
+    const target = profiles.find((p) => Number(p.id) === profileId);
+    setSaving("main");
     try {
-      await api.saveAgentConfig(agent.key, { llm_profile_id: profileId });
-      await queryClient.invalidateQueries({ queryKey: ["agents"] });
-      const target = profileId != null ? profiles.find((p) => Number(p.id) === profileId) : undefined;
+      // Main chat and the orchestrator follow the active profile. Clear any old
+      // chat-agent overrides so this selector is the one place that decides it.
+      await api.activateLLMProfile(String(profileId));
+      const stale = chatAgents.filter((a) => a.llm_profile_id != null);
+      for (const a of stale) {
+        await api.saveAgentConfig(a.key, { llm_profile_id: null });
+      }
+      await refresh();
       toast.success(
-        target
-          ? t("{agent} now uses {profile} ({model}, {effort})", {
-              agent: agent.key,
-              profile: target.name,
-              model: target.model,
-              effort: target.reasoning_effort || t("default effort"),
-            })
-          : t("{agent} follows the active profile again", { agent: agent.key }),
+        t("Main chat now uses {profile} ({model}, {effort})", {
+          profile: target?.name ?? t("selected profile"),
+          model: target?.model ?? "-",
+          effort: target?.reasoning_effort || t("provider default"),
+        }),
       );
     } catch (e) {
-      toast.error(t("Could not bind the model: {error}", { error: (e as Error).message }));
+      toast.error(t("Could not set the main chat model: {error}", { error: (e as Error).message }));
     } finally {
-      setSavingKey("");
+      setSaving("");
+    }
+  }
+
+  async function saveSub(value: string) {
+    const profileId = value === FOLLOW ? null : Number(value);
+    const target = profileId != null ? profiles.find((p) => Number(p.id) === profileId) : activeProfile;
+    setSaving("sub");
+    try {
+      for (const a of subAgents) {
+        await api.saveAgentConfig(a.key, { llm_profile_id: profileId });
+      }
+      await refresh();
+      toast.success(
+        profileId != null
+          ? t("All sub-agents now use {profile} ({model}, {effort})", {
+              profile: target?.name ?? t("selected profile"),
+              model: target?.model ?? "-",
+              effort: target?.reasoning_effort || t("provider default"),
+            })
+          : t("Sub-agents now follow the main chat model"),
+      );
+    } catch (e) {
+      toast.error(t("Could not set the sub-agent model: {error}", { error: (e as Error).message }));
+    } finally {
+      setSaving("");
     }
   }
 
@@ -170,88 +139,115 @@ export function RoleModelsPanel({ profiles }: { readonly profiles: LLMProfile[] 
     );
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="rounded-lg border bg-muted/30 p-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{t("Active profile")}:</span>
-          {activeProfile ? (
-            <>
-              <span>{activeProfile.name}</span>
-              <code className="font-mono">{activeProfile.model}</code>
-              <span className="text-muted-foreground">{effortLabel(activeProfile)}</span>
-            </>
-          ) : (
-            <span className="text-destructive">{t("none")}</span>
-          )}
-        </div>
-        <p className="mt-1.5 text-muted-foreground">
+  if (profiles.length === 0) {
+    return (
+      <div className="rounded-lg border p-6 text-center text-sm">
+        <p className="font-medium">{t("No model profiles yet.")}</p>
+        <p className="mt-1 text-muted-foreground text-xs">
           {t(
-            "A role bound below always uses its own profile and effort. A role left on Follow uses the active profile shown above (or the task's chosen chain). Changing a binding takes effect on the next call.",
+            "Create a profile on the Model profiles tab first, then come back here to pick one for chat and one for sub-agents.",
           )}
         </p>
       </div>
+    );
+  }
 
-      <section className="rounded-lg border p-4">
-        <div className="mb-1 flex items-center gap-2">
-          <MessageSquareIcon className="size-4 text-muted-foreground" />
-          <h3 className="font-medium text-sm">{t("Chat")}</h3>
-        </div>
-        <p className="mb-3 text-muted-foreground text-xs">
-          {t(
-            "Default model and effort for chat agents. A bound agent always uses its binding; otherwise a conversation's own profile selector overrides the active profile.",
-          )}
-        </p>
-        <div className="flex flex-col gap-2">
-          {chatAgents.map((agent) => (
-            <RoleRow
-              key={agent.key}
-              agent={agent}
-              profiles={profiles}
-              activeProfile={activeProfile}
-              onBind={(a, id) => void bind(a, id)}
-              saving={savingKey === agent.key}
-            />
-          ))}
-          {chatAgents.length === 0 && <p className="text-muted-foreground text-xs">{t("No chat agents found.")}</p>}
-        </div>
-      </section>
+  const profileItems = profiles.map((p) => (
+    <SelectItem key={p.id} value={String(p.id)}>
+      {p.name} · {p.model}
+      {p.reasoning_effort ? ` · ${p.reasoning_effort}` : ""}
+    </SelectItem>
+  ));
 
-      <section className="rounded-lg border p-4">
-        <div className="mb-1 flex items-center gap-2">
-          <BotIcon className="size-4 text-muted-foreground" />
-          <h3 className="font-medium text-sm">{t("Task sub-agents")}</h3>
-        </div>
-        <p className="mb-3 text-muted-foreground text-xs">
-          {t("The model and effort used by the planner, the worker sub-agents and the per-task main agent.")}
-        </p>
-        <div className="flex flex-col gap-2">
-          {TASK_ROLES.map(({ key, label, hint }) => {
-            const agent = byKey.get(key);
-            if (!agent) return null;
-            return (
-              <div key={key} className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-baseline gap-2 px-1">
-                  <span className="font-medium text-xs">{label}</span>
-                  <span className="text-muted-foreground text-[11px]">{hint}</span>
-                </div>
-                <RoleRow
-                  agent={agent}
-                  profiles={profiles}
-                  activeProfile={activeProfile}
-                  onBind={(a, id) => void bind(a, id)}
-                  saving={savingKey === agent.key}
-                />
-              </div>
-            );
-          })}
-        </div>
-      </section>
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section className="flex flex-col gap-3 rounded-lg border p-4">
+          <div className="flex items-start gap-2">
+            <MessageSquareIcon className="mt-0.5 size-4 text-muted-foreground" />
+            <div>
+              <h3 className="font-medium text-sm">{t("Main chat & orchestrator")}</h3>
+              <p className="text-muted-foreground text-xs">
+                {t(
+                  "Used by Auto, Penetration Testing and every chat conversation. Pick the strong or uncensored model here.",
+                )}
+              </p>
+            </div>
+          </div>
+          <Select
+            value={activeProfile ? String(activeProfile.id) : ""}
+            disabled={saving !== ""}
+            onValueChange={(v) => void saveMain(Number(v))}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder={t("Pick the main chat model")} />
+            </SelectTrigger>
+            <SelectContent>{profileItems}</SelectContent>
+          </Select>
+          <div className="rounded-md border bg-muted/30 p-2.5">
+            <div className="mb-1 flex items-center gap-1.5">
+              <Badge variant="outline" className="font-mono text-[10px]">
+                {t("Main chat")}
+              </Badge>
+            </div>
+            {profileLine(activeProfile)}
+          </div>
+          <p className="text-muted-foreground text-[11px]">
+            {t("Chat agents follow this profile. A single conversation can still override it from the chat composer.")}
+          </p>
+        </section>
 
-      <p className={cn("flex items-center gap-1.5 px-1 text-muted-foreground text-[11px]")}>
+        <section className="flex flex-col gap-3 rounded-lg border p-4">
+          <div className="flex items-start gap-2">
+            <BotIcon className="mt-0.5 size-4 text-muted-foreground" />
+            <div>
+              <h3 className="font-medium text-sm">{t("Sub-agents")}</h3>
+              <p className="text-muted-foreground text-xs">
+                {t(
+                  "One model for every task sub-agent: planner, workers, goal decomposer, task main, report writer and retester. Pick the cheap model here.",
+                )}
+              </p>
+            </div>
+          </div>
+          <Select value={subValue} disabled={saving !== ""} onValueChange={(v) => void saveSub(v)}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder={t("Pick the sub-agent model")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={FOLLOW}>
+                {activeProfile
+                  ? t("Same as main chat ({model})", { model: activeProfile.model })
+                  : t("Same as main chat")}
+              </SelectItem>
+              <SelectItem value={MIXED} disabled>
+                {t("Mixed — pick one to unify")}
+              </SelectItem>
+              {profileItems}
+            </SelectContent>
+          </Select>
+          <div className="rounded-md border bg-muted/30 p-2.5">
+            <div className="mb-1 flex items-center gap-1.5">
+              <Badge variant="outline" className="font-mono text-[10px]">
+                {subProfile ? t("Bound") : t("Follows main chat")}
+              </Badge>
+            </div>
+            {profileLine(effectiveSub)}
+          </div>
+          <p className="text-muted-foreground text-[11px]">
+            {t("Applies to {roles}. Task-level model pins cannot override these role bindings.", {
+              roles: SUB_AGENT_NAMES.join(", "),
+            })}
+          </p>
+        </section>
+      </div>
+
+      <p className="flex items-center gap-1.5 px-1 text-muted-foreground text-[11px]">
         <SaveIcon className="size-3" />
-        {t("Bindings save immediately; no restart is needed.")}
+        {t("Saved immediately, no restart needed. Changing the selection takes effect on the next model call.")}
       </p>
+      {subAgents.length === 0 && (
+        <p className="px-1 text-muted-foreground text-[11px]">{t("No sub-agent roles found.")}</p>
+      )}
     </div>
   );
 }
