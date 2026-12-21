@@ -8,10 +8,13 @@ import { AlertTriangle, Loader2Icon, PlugZapIcon, PowerIcon, Trash2Icon, UploadI
 import { CountryFlag } from "@/components/country-flag";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { cn } from "@/lib/utils";
+import { VPN_COUNTRY_OPTIONS } from "@/lib/vpn-country";
 
 type TestResult = { ok: boolean; exit_ip?: string; latency_ms?: number; error?: string };
 
@@ -24,6 +27,26 @@ export default function VpnPage() {
   const [results, setResults] = React.useState<Record<string, TestResult>>({});
   const [testing, setTesting] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
+  // Per-profile flag overrides chosen by the operator (profile name -> ISO code),
+  // kept in localStorage for provider names that carry no country hint.
+  const [flagOverrides, setFlagOverrides] = React.useState<Record<string, string>>({});
+  React.useEffect(() => {
+    try {
+      const saved = JSON.parse(getLocalStorageValue("artex-vpn-flag-overrides") ?? "{}");
+      if (saved && typeof saved === "object") setFlagOverrides(saved as Record<string, string>);
+    } catch {
+      // malformed override map: fall back to name detection
+    }
+  }, []);
+  const setFlagOverride = (name: string, code: string) => {
+    setFlagOverrides((prev) => {
+      const next = { ...prev };
+      if (code) next[name] = code;
+      else delete next[name];
+      setLocalStorageValue("artex-vpn-flag-overrides", JSON.stringify(next));
+      return next;
+    });
+  };
 
   const status = useQuery({ queryKey: ["vpn", "status"], queryFn: api.vpnStatus, refetchInterval: 5000 });
   const profiles = useQuery({ queryKey: ["vpn", "profiles"], queryFn: api.vpnProfiles });
@@ -101,7 +124,7 @@ export default function VpnPage() {
             <span className={cn("size-2 rounded-full", connected ? "bg-green-500" : "bg-muted-foreground/40")} />
             {connected ? (
               <span className="flex items-center gap-2">
-                {st?.profile && <CountryFlag name={st.profile} />}
+                {st?.profile && <CountryFlag name={st.profile} code={flagOverrides[st.profile]} />}
                 {t("Connected to {profile}", { profile: st?.profile ?? "" })}
                 {st?.exit_ip && <span className="ml-2 font-mono text-muted-foreground">{st.exit_ip}</span>}
               </span>
@@ -175,9 +198,28 @@ export default function VpnPage() {
           return (
             <div key={name} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="flex min-w-0 items-center gap-2">
-                <CountryFlag name={name} />
+                <CountryFlag name={name} code={flagOverrides[name]} />
                 <div className="min-w-0">
                   <p className="truncate font-mono text-sm">{name}</p>
+                  <Select
+                    value={flagOverrides[name] ?? "__auto__"}
+                    onValueChange={(v) => setFlagOverride(name, v === "__auto__" ? "" : v)}
+                  >
+                    <SelectTrigger
+                      className="mt-0.5 h-6 w-auto max-w-44 gap-1 rounded px-1.5 py-0 text-[11px]"
+                      aria-label={t("Flag for {name}", { name })}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__auto__">{t("Auto-detect from name")}</SelectItem>
+                      {VPN_COUNTRY_OPTIONS.map((country) => (
+                        <SelectItem key={country.code} value={country.code}>
+                          {country.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <p className="text-muted-foreground text-xs">
                     {res === undefined ? (
                       t("Not tested yet")

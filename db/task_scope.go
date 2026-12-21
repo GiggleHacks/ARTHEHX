@@ -297,6 +297,23 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 	return s.addScopeInternal(taskID, kind, value, reason, source, false, true)
 }
 
+// hasPendingRootDomain reports whether the task already holds an unapproved
+// root_domain row for exactly this domain.
+func (s *AssetStore) hasPendingRootDomain(taskID int64, domain string) (bool, error) {
+	var one int
+	err := s.scopeQuerier().QueryRow(
+		`SELECT 1 FROM task_scope WHERE task_id=$1 AND kind='root_domain' AND domain=$2 AND NOT approved_by_operator LIMIT 1`,
+		taskID, domain,
+	).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *AssetStore) lookupTaskScope(ts TaskScope, forUpdate bool) (found bool, source string, approved, expanded bool, err error) {
 	var companyID int64
 	if ts.CompanyID != nil {
@@ -364,6 +381,21 @@ func (s *AssetStore) addScopeInternal(taskID int64, kind, value, reason, source 
 			return ts, fmt.Errorf("invalid root domain: %s", value)
 		}
 		ts.Domain = root
+		if approvedByOperator && d != root {
+			// Auto rows (AddAutoScope) store a root_domain under whatever host
+			// the asset carried, while an operator add narrows it to the
+			// registrable domain. Promoting the pending row by (kind, domain)
+			// must keep the row's own domain: normalizing it to the apex would
+			// collide with an already-approved apex row and leave the pending
+			// row unapproved, so the approval alert never clears.
+			pending, err := s.hasPendingRootDomain(taskID, d)
+			if err != nil {
+				return ts, err
+			}
+			if pending {
+				ts.Domain = d
+			}
+		}
 	case "subdomain":
 		d := DomainKey(stripHostPort(value))
 		if d == "" {
@@ -687,21 +719,25 @@ type PendingScopeTask struct {
 // rows never do, so approving one would only hide the row.
 const approvableScopeKinds = `('company','root_domain','subdomain','ip','cidr')`
 
-// PendingScopeTasks lists, per live task, how many egress scope rows still await
-// an operator, with a few labels for the alert. Newest task first.
+// PendingScopeTasks lists, per active task (queued or running), how many egress
+// scope rows still await an operator, with a few labels for the alert. Newest
+// task first. Finished, paused and never-started tasks are not blocking an agent,
+// so their leftover rows must not keep the global alert up forever. The label
+// falls back to the description when a task has no name.
 func (s *AssetStore) PendingScopeTasks(sampleLimit int) ([]PendingScopeTask, error) {
 	if sampleLimit <= 0 {
 		sampleLimit = 3
 	}
 	rows, err := s.scopeQuerier().Query(`
-SELECT ts.task_id, COALESCE(t.name,''),
+SELECT ts.task_id,
+       COALESCE(NULLIF(t.name,''), NULLIF(left(COALESCE(t.description,''), 80),''), 'Task #'||t.id::text),
        (SELECT count(*) FROM task_scope p
-         WHERE p.task_id=ts.task_id AND NOT p.approved_by_operator AND p.kind IN `+approvableScopeKinds+`),
+         WHERE p.task_id=ts.task_id AND NOT p.approved_by_operator AND p.kind IN ` + approvableScopeKinds + `),
        COALESCE(json_agg(DISTINCT COALESCE(ts.domain, host(ts.net), ts.value, 'company '||COALESCE(ts.company_id,0)))::text, '[]')
 FROM task_scope ts
-JOIN tasks t ON t.id=ts.task_id AND t.deleted_at IS NULL
-WHERE NOT ts.approved_by_operator AND ts.kind IN `+approvableScopeKinds+`
-GROUP BY ts.task_id, t.name
+JOIN tasks t ON t.id=ts.task_id AND t.deleted_at IS NULL AND t.status IN ('queued','running')
+WHERE NOT ts.approved_by_operator AND ts.kind IN ` + approvableScopeKinds + `
+GROUP BY ts.task_id, t.id, t.name, t.description
 ORDER BY ts.task_id DESC`)
 	if err != nil {
 		return nil, err

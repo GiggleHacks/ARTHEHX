@@ -337,6 +337,10 @@ RUN chmod 0711 /app \
 # when the container runs without docker-compose.yml's no-new-privileges.
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY skills/ /app/skills/
+# Skills are approval-gated content: the isolation self-test refuses to start when an
+# agent can rewrite them. A Windows checkout hands COPY group/other-writable modes
+# (0777), a Linux one 0755, so normalize here instead of trusting the source tree.
+RUN chmod -R go-w /app/skills
 # Declared last: an ARG is part of the cache key of every RUN after it, and the
 # revision changes on each commit, so declaring it earlier rebuilt the whole stage.
 ARG ARTEX_VERSION=dev

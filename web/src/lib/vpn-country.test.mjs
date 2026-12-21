@@ -20,6 +20,11 @@ test("a city alone is enough", () => {
   assert.equal(vpnCountryFromName("Amsterdam")?.code, "nl");
 });
 
+test("Brunei is recognised from the BN token", () => {
+  assert.equal(vpnCountryFromName("wg-BN-2.conf")?.code, "bn");
+  assert.equal(vpnCountryFromName("brunei")?.code, "bn");
+});
+
 test("an unrecognisable name returns nothing instead of a guess", () => {
   assert.equal(vpnCountryFromName("wg0.conf"), null);
   assert.equal(vpnCountryFromName("server1"), null);

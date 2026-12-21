@@ -5,9 +5,10 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Star } from "lucide-react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,6 +50,8 @@ interface NavItemProps {
   readonly isItemActive: (item: NavMainItem) => boolean;
   readonly isSubItemActive: (url: string) => boolean;
   readonly isSubmenuOpen: (item: NavMainParentItem) => boolean;
+  readonly isStarred: boolean;
+  readonly onToggleStar: (id: string) => void;
 }
 
 interface NavLinkItemProps {
@@ -89,6 +92,28 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
 
 // Sidebar categories the user folded, by group id, kept across reloads.
 const CLOSED_GROUPS_KEY = "artex-sidebar-closed-groups";
+// Right-click Star: ids of the nav entries pinned to the top, in starred order.
+const FAVORITES_KEY = "artex-sidebar-favorites";
+
+function useFavorites() {
+  const [favorites, setFavorites] = React.useState<ReadonlyArray<string>>([]);
+  React.useEffect(() => {
+    try {
+      const ids = JSON.parse(getLocalStorageValue(FAVORITES_KEY) ?? "[]");
+      if (Array.isArray(ids)) setFavorites(ids.filter((id): id is string => typeof id === "string"));
+    } catch {
+      // A malformed value just leaves nothing starred.
+    }
+  }, []);
+  const toggle = React.useCallback((id: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+      setLocalStorageValue(FAVORITES_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  return { favorites, toggle };
+}
 
 function useClosedGroups() {
   const [closed, setClosed] = React.useState<ReadonlySet<number>>(() => new Set());
@@ -119,6 +144,7 @@ export function NavMain({ items }: NavMainProps) {
   // Collapsed to icons, the labels are hidden, so every group shows its icons.
   const iconsOnly = state === "collapsed" && !isMobile;
   const { closed, toggle } = useClosedGroups();
+  const { favorites, toggle: toggleFavorite } = useFavorites();
   const rawPath = usePathname();
   // Route segments contain Chinese, so the pathname may be percent-encoded; decode it before comparing against nav urls so highlighting hits.
   const path = (() => {
@@ -145,9 +171,25 @@ export function NavMain({ items }: NavMainProps) {
     return item.subItems.some((sub) => path.startsWith(sub.url));
   };
 
+  // Starred entries move to a Favorites group at the very top, newest star
+  // first, and disappear from their original groups.
+  const byId = new Map(items.flatMap((group) => group.items.map((item) => [item.id, item] as const)));
+  const favoriteItems = favorites.map((id) => byId.get(id)).filter((item): item is NavMainItem => Boolean(item));
+  const displayGroups: readonly NavGroup[] =
+    favoriteItems.length > 0
+      ? [
+          { id: 0, label: t("Favorites"), items: favoriteItems },
+          ...items.map((group) => ({
+            ...group,
+            items: group.items.filter((item) => !favorites.includes(item.id)),
+          })),
+        ]
+      : items;
+
   return (
     <>
-      {items.map((group, index) => {
+      {displayGroups.map((group, index) => {
+        if (group.items.length === 0 && group.id !== 0) return null;
         const menu = (
           <SidebarGroupContent>
             <SidebarMenu>
@@ -158,6 +200,8 @@ export function NavMain({ items }: NavMainProps) {
                   isItemActive={isItemActive}
                   isSubItemActive={isSubItemActive}
                   isSubmenuOpen={isSubmenuOpen}
+                  isStarred={favorites.includes(item.id)}
+                  onToggleStar={toggleFavorite}
                 />
               ))}
             </SidebarMenu>
@@ -209,25 +253,36 @@ export function NavMain({ items }: NavMainProps) {
   );
 }
 
-function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItemProps) {
+function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen, isStarred, onToggleStar }: NavItemProps) {
   const { state, isMobile } = useSidebar();
   const isCollapsedDesktop = state === "collapsed" && !isMobile;
 
+  let content: React.ReactNode;
   if (!hasSubItems(item)) {
-    return <NavLinkItem item={item} isActive={isItemActive(item)} showIconFallback={isCollapsedDesktop} />;
-  }
-
-  if (isCollapsedDesktop) {
-    return <NavDropdownItem item={item} isActive={isItemActive(item)} isSubItemActive={isSubItemActive} />;
+    content = <NavLinkItem item={item} isActive={isItemActive(item)} showIconFallback={isCollapsedDesktop} />;
+  } else if (isCollapsedDesktop) {
+    content = <NavDropdownItem item={item} isActive={isItemActive(item)} isSubItemActive={isSubItemActive} />;
+  } else {
+    content = (
+      <NavCollapsibleItem
+        item={item}
+        isActive={isItemActive(item)}
+        defaultOpen={isSubmenuOpen(item)}
+        isSubItemActive={isSubItemActive}
+      />
+    );
   }
 
   return (
-    <NavCollapsibleItem
-      item={item}
-      isActive={isItemActive(item)}
-      defaultOpen={isSubmenuOpen(item)}
-      isSubItemActive={isSubItemActive}
-    />
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{content}</ContextMenuTrigger>
+      <ContextMenuContent className="w-44">
+        <ContextMenuItem onSelect={() => onToggleStar(item.id)}>
+          <Star className={cn("size-3.5", isStarred && "fill-amber-400 text-amber-400")} />
+          {isStarred ? t("Unstar") : t("Star")}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

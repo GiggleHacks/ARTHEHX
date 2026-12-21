@@ -50,6 +50,7 @@ import { CachePolicyPreview } from "./_components/cache-policy-preview";
 import { ModelCatalog, ProfileWindowHint } from "./_components/model-catalog";
 import { SelectedModelWarning } from "./_components/model-warning";
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
+import { RoleModelsPanel } from "./_components/role-models";
 import { initialLLMPageState, llmPageReducer } from "./_state/llm-page.reducer";
 import { catalogNeedsBaseUrl, profileWindow, suggestedBaseUrlFor } from "./_state/model-catalog";
 import {
@@ -1347,7 +1348,7 @@ function ProfileSheet({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function LLMPage() {
-  const [tab, setTab] = useQueryState("tab", "profiles", ["profiles", "retry"]);
+  const [tab, setTab] = useQueryState("tab", "profiles", ["profiles", "roles", "retry"]);
   const [state, dispatch] = React.useReducer(llmPageReducer, initialLLMPageState);
   const { poolOpen } = state;
   // The drawer's open flag and its content are stored separately (see LLMProfileEditor). editing = null means create.
@@ -1463,6 +1464,7 @@ export default function LLMPage() {
       <Tabs value={tab} onValueChange={setTab} className="flex-1">
         <TabsList>
           <TabsTrigger value="profiles">{t("Model profiles")}</TabsTrigger>
+          <TabsTrigger value="roles">{t("Chat & sub-agents")}</TabsTrigger>
           <TabsTrigger value="retry">{t("Retry & backoff")}</TabsTrigger>
         </TabsList>
 
@@ -1514,13 +1516,15 @@ export default function LLMPage() {
                       {p.api_key_hint && <span>{p.api_key_hint}</span>}
                       <span>{t("{rps}/s · {rpm}/min", { rps: p.rate_per_second, rpm: p.rate_per_minute })}</span>
                       {p.proxy && <span className="truncate">{t("Proxy {proxy}", { proxy: p.proxy })}</span>}
-                      {p.reasoning_effort && (
-                        <span>
-                          {t("Thinking {effort}", {
-                            effort: p.reasoning_effort === "off" ? t("off") : p.reasoning_effort,
-                          })}
-                        </span>
-                      )}
+                      <span>
+                        {t("Effort: {effort}", {
+                          effort: p.reasoning_effort
+                            ? p.reasoning_effort === "off"
+                              ? t("off")
+                              : p.reasoning_effort
+                            : t("not sent (provider default)"),
+                        })}
+                      </span>
                       {/* The two pool-related fields only matter when the pool is on; when it is off they take no space */}
                       {poolOn &&
                         !p.is_default &&
@@ -1575,6 +1579,10 @@ export default function LLMPage() {
               </div>
             )}
           </div>
+        </TabsContent>
+
+        <TabsContent value="roles" className="mt-4">
+          <RoleModelsPanel profiles={profiles} />
         </TabsContent>
 
         <TabsContent value="retry" className="mt-4">

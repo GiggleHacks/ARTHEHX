@@ -40,7 +40,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useAlertSound } from "@/hooks/use-alert-sound";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
@@ -48,7 +47,7 @@ import { formatShortDateTime } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { updateQuery } from "@/lib/navigation";
 import { setVisibleInterval } from "@/lib/polling";
-import { playAlert } from "@/lib/sounds/alerts";
+import { playEvent } from "@/lib/sounds/alerts";
 import { statusMeta } from "@/lib/status";
 import type {
   ActiveFindingRetest,
@@ -110,13 +109,12 @@ export default function FindingsPage() {
   const view = urlView as FindingView;
   // Alert tone: a rising total means a finding was recorded while the page sits
   // open. The unfiltered stats total is used so a filter change cannot sound.
-  const alertSound = useAlertSound();
   const findingTotal = state.stats.data?.total ?? null;
   const lastTotal = React.useRef<number | null>(null);
   React.useEffect(() => {
-    if (lastTotal.current !== null && findingTotal !== null && findingTotal > lastTotal.current) playAlert(alertSound);
+    if (lastTotal.current !== null && findingTotal !== null && findingTotal > lastTotal.current) playEvent("finding");
     lastTotal.current = findingTotal;
-  }, [findingTotal, alertSound]);
+  }, [findingTotal]);
   const { filters, flat, asset, grouped, exportDialog, deepen, retest, expandedRow, reports, requests } = state;
   const { severity, status, reportState, verificationStatus, vulnclass, task, sort, search, query } = filters;
   const { page: flatPage, size: flatPageSize } = state.pagination;

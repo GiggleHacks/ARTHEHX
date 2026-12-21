@@ -10,6 +10,7 @@ import { ApprovalAlert } from "@/components/approval-alert";
 import { SevereFindingAlert } from "@/components/severe-finding-alert";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { WorkingIndicator } from "@/components/working-indicator";
 import { APP_CONFIG } from "@/config/app-config";
 import { useAppVersion } from "@/hooks/use-app-version";
 import { t } from "@/i18n";
@@ -128,6 +129,9 @@ export function MainContent({ children }: { children: ReactNode }) {
               className="mx-2 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
             />
             <SearchDialog />
+          </div>
+          <div className="flex items-center gap-2">
+            <WorkingIndicator />
           </div>
         </div>
       </header>

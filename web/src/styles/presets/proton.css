@@ -1,0 +1,75 @@
+/*
+label: Proton Mail
+value: proton
+*/
+
+/* ProtonMail-inspired palette (tokens from BondBot's proton-mail palette). */
+:root[data-theme-preset="proton"] {
+  --background: #f4f3f8;
+  --foreground: #15141a;
+  --card: #ffffff;
+  --card-foreground: #15141a;
+  --popover: #ffffff;
+  --popover-foreground: #15141a;
+  --primary: #6d4aff;
+  --primary-foreground: #ffffff;
+  --secondary: #eceaf8;
+  --secondary-foreground: #2b2838;
+  --muted: #ebe9f5;
+  --muted-foreground: #5d5a72;
+  --accent: #e6e2ff;
+  --accent-foreground: #2b1c7a;
+  --destructive: #d7263d;
+  --destructive-foreground: #ffffff;
+  --border: #d6d2e8;
+  --input: #b5b0d0;
+  --ring: #6d4aff;
+  --chart-1: #6d4aff;
+  --chart-2: #9d8cff;
+  --chart-3: #2bb3a3;
+  --chart-4: #e08a1e;
+  --chart-5: #d6457a;
+  --sidebar: #efedf8;
+  --sidebar-foreground: #15141a;
+  --sidebar-primary: #6d4aff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6e2ff;
+  --sidebar-accent-foreground: #2b1c7a;
+  --sidebar-border: #d6d2e8;
+  --sidebar-ring: #6d4aff;
+}
+
+.dark:root[data-theme-preset="proton"] {
+  --background: #15141a;
+  --foreground: #f4f3f8;
+  --card: #25242e;
+  --card-foreground: #f4f3f8;
+  --popover: #25242e;
+  --popover-foreground: #f4f3f8;
+  --primary: #6d4aff;
+  --primary-foreground: #ffffff;
+  --secondary: #2c2a38;
+  --secondary-foreground: #f4f3f8;
+  --muted: #25242e;
+  --muted-foreground: #aaa7ba;
+  --accent: #2b2a3f;
+  --accent-foreground: #f4f3f8;
+  --destructive: #ff7b86;
+  --destructive-foreground: #1a0a0d;
+  --border: #38364a;
+  --input: #45425c;
+  --ring: #6d4aff;
+  --chart-1: #6d4aff;
+  --chart-2: #9d8cff;
+  --chart-3: #5fe0cf;
+  --chart-4: #f0b35a;
+  --chart-5: #ff7ba8;
+  --sidebar: #1b1a23;
+  --sidebar-foreground: #f4f3f8;
+  --sidebar-primary: #6d4aff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2a2840;
+  --sidebar-accent-foreground: #f4f3f8;
+  --sidebar-border: #3a3563;
+  --sidebar-ring: #6d4aff;
+}

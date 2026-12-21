@@ -5,13 +5,13 @@ import * as React from "react";
 import { GlobeIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { vpnCountryFromName } from "@/lib/vpn-country";
+import { vpnCountryByCode, vpnCountryFromName } from "@/lib/vpn-country";
 
 // Flags are drawn, not emoji: Windows has no flag glyphs, so an emoji renders as two
 // letter boxes there. Each flag is a few rectangles and one optional mark — enough to
 // recognise at 20px, and no network request.
 
-type Mark = "canton" | "cross" | "nordic" | "disc" | "star" | "crescent" | "triangle" | "diamond" | "sun";
+type Mark = "canton" | "cross" | "nordic" | "disc" | "star" | "crescent" | "triangle" | "diamond" | "sun" | "brunei";
 
 type Flag =
   | { kind: "stripes"; dir: "h" | "v"; colors: string[]; mark?: Mark; markColor?: string }
@@ -28,6 +28,7 @@ const FLAGS: Record<string, Flag> = {
   au: { kind: "stripes", dir: "h", colors: [BLUE], mark: "canton" },
   be: { kind: "stripes", dir: "v", colors: ["#111111", "#fdda24", "#ef3340"] },
   bg: { kind: "stripes", dir: "h", colors: [WHITE, "#00966e", "#d62612"] },
+  bn: { kind: "stripes", dir: "h", colors: ["#f7e017"], mark: "brunei" },
   br: { kind: "stripes", dir: "h", colors: ["#009c3b"], mark: "diamond", markColor: "#ffdf00" },
   ca: { kind: "stripes", dir: "v", colors: [RED, WHITE, RED], mark: "disc", markColor: RED },
   ch: { kind: "stripes", dir: "h", colors: [RED], mark: "cross", markColor: WHITE },
@@ -136,6 +137,15 @@ function Mark({ mark, color }: { mark: Mark; color: string }) {
       return <path d="M0 0 L9 7 L0 14 Z" fill={color} />;
     case "diamond":
       return <path d="M10 1.5 L18 7 L10 12.5 L2 7 Z" fill={color} />;
+    case "brunei":
+      return (
+        <>
+          <path d="M0 14 L20 2 L20 5.5 L0 17.5 Z" fill={WHITE} />
+          <path d="M0 17.5 L20 6 L20 9.5 L0 21 Z" fill="#111111" />
+          <path d="M0 12.5 L20 0.5 L20 2 L0 14 Z" fill={WHITE} />
+          <circle cx="10" cy="7" r="2.6" fill="#cf1126" />
+        </>
+      );
   }
 }
 
@@ -170,10 +180,10 @@ function FlagSvg({ code }: { code: string }) {
   );
 }
 
-/** CountryFlag shows the country a VPN config belongs to, read from its name, or a
- *  globe when the provider named nothing recognisable. */
-export function CountryFlag({ name, className }: { name: string; className?: string }) {
-  const country = React.useMemo(() => vpnCountryFromName(name), [name]);
+/** CountryFlag shows the country a VPN config belongs to, read from its name (or
+ *  an explicit code override), or a globe when nothing recognisable was named. */
+export function CountryFlag({ name = "", code, className }: { name?: string; code?: string; className?: string }) {
+  const country = React.useMemo(() => (code ? vpnCountryByCode(code) : vpnCountryFromName(name)), [name, code]);
   return (
     <span
       title={country?.name}

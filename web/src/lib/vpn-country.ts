@@ -6,8 +6,11 @@
 export type VpnCountry = { code: string; name: string };
 
 const COUNTRIES: Record<string, string> = {
+  ae: "United Arab Emirates",
+  ar: "Argentina",
   at: "Austria",
   au: "Australia",
+  bn: "Brunei",
   be: "Belgium",
   br: "Brazil",
   bg: "Bulgaria",
@@ -128,6 +131,8 @@ const NAMES: Record<string, string> = {
   israel: "il",
   "united arab emirates": "ae",
   uae: "ae",
+  brunei: "bn",
+  darussalam: "bn",
 };
 
 // Cities providers name their servers after. Only unambiguous ones.
@@ -208,6 +213,16 @@ const CITIES: Record<string, string> = {
   "kuala lumpur": "my",
   bangkok: "th",
 };
+
+/** All countries the VPN flag list can draw, alphabetically by name. */
+export const VPN_COUNTRY_OPTIONS: VpnCountry[] = Object.entries(COUNTRIES)
+  .map(([code, name]) => ({ code, name }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+export function vpnCountryByCode(code: string): VpnCountry | null {
+  const key = code.trim().toLowerCase();
+  return COUNTRIES[key] ? { code: key, name: COUNTRIES[key] } : null;
+}
 
 export function vpnCountryFromName(name: string): VpnCountry | null {
   const clean = name.replace(/\.conf$/i, "").toLowerCase();

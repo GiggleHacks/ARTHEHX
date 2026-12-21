@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { setVisibleInterval } from "@/lib/polling";
-import { playAlert, storedAlertSound } from "@/lib/sounds/alerts";
+import { playEvent } from "@/lib/sounds/alerts";
 import { setTitleSevere } from "@/lib/tab-title";
 
 const POLL_MS = 8000;
@@ -38,7 +38,7 @@ export function SevereFindingAlert() {
         for (const f of fresh) announced.current.add(f.id);
         cursor.current = rows[rows.length - 1].id;
         const worst = fresh.find((f) => f.severity === "critical") ?? fresh[0];
-        playAlert(storedAlertSound());
+        playEvent("finding");
         setTitleSevere(fresh.length);
         toast[worst.severity === "critical" ? "error" : "warning"](
           fresh.length === 1

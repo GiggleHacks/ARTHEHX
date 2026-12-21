@@ -64,7 +64,7 @@ import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, removeLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { updateQuery } from "@/lib/navigation";
 import { isBtwCommand } from "@/lib/side-questions";
-import { playAlert, storedAlertSound } from "@/lib/sounds/alerts";
+import { playEvent } from "@/lib/sounds/alerts";
 import { setTitleRunning } from "@/lib/tab-title";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -281,18 +281,35 @@ function LLMProfileRow({
   const [open, setOpen] = React.useState(false);
   const activeDefault = profiles.find((p) => p.is_default);
   const current = selected != null ? profiles.find((p) => Number(p.id) === selected) : null;
+  const effective = current ?? activeDefault;
   const label = current
     ? current.name
     : activeDefault
       ? t("Default ({name})", { name: activeDefault.name })
       : t("Default");
+  const detail = effective
+    ? [
+        effective.model,
+        effective.reasoning_effort ? t("effort {effort}", { effort: effective.reasoning_effort }) : t("effort default"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
 
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-1 px-1 pt-0.5 pb-1">
       <ZapIcon className="text-muted-foreground/50 size-3 shrink-0" />
-      <span className="truncate text-muted-foreground/70 text-xs" title={label}>
+      <span className="truncate text-muted-foreground/70 text-xs" title={`${label}${detail ? ` · ${detail}` : ""}`}>
         {label}
       </span>
+      {detail && (
+        <span
+          className="hidden max-w-72 truncate font-mono text-muted-foreground/50 text-[11px] sm:inline"
+          title={detail}
+        >
+          {detail}
+        </span>
+      )}
       <Popover open={open} onOpenChange={disabled ? undefined : setOpen}>
         <PopoverTrigger asChild>
           <button
@@ -663,18 +680,21 @@ function ChatView({
     return () => setTitleRunning(false);
   }, [running]);
 
-  // completion cues: the run's end is otherwise only visible in the transcript
+  // start/completion cues: the run's start and end are otherwise only visible in the transcript
   const wasRunning = React.useRef(running);
   React.useEffect(() => {
+    if (!wasRunning.current && running) {
+      playEvent("start");
+    }
     if (wasRunning.current && !running && historyLoaded) {
       const last = messages[messages.length - 1];
       const failed = Boolean(last && last.kind === "result" && last.is_error);
       if (failed) {
-        toast.error(t("The turn failed — see the last step for why"), { id: `conv-${conv.id}-failed` });
-        playAlert(storedAlertSound());
+        toast.error(t("The turn failed - see the last step for why"), { id: `conv-${conv.id}-failed` });
+        playEvent("error");
       } else if (last) {
         toast.success(t("The agent finished this turn"), { id: `conv-${conv.id}-done` });
-        playAlert("blip");
+        playEvent("finish");
       }
     }
     wasRunning.current = running;

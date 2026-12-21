@@ -46,6 +46,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useAppVersion } from "@/hooks/use-app-version";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
@@ -246,6 +247,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
 function TaskDetailInner() {
   const router = useRouter();
+  const { label: buildLabel, revision: buildRevision } = useAppVersion();
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
   const [state, dispatch] = React.useReducer(taskDetailReducer, initialTaskDetailState);
@@ -453,6 +455,10 @@ function TaskDetailInner() {
               <ArrowLeftIcon />
             </Link>
           </Button>
+          <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground lg:inline">
+            {buildLabel}
+            {buildRevision ? ` · ${buildRevision}` : ""}
+          </span>
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold" title={task.name || task.description}>
             {task.name || task.description}
           </h1>
@@ -536,7 +542,7 @@ function TaskDetailInner() {
           </Button>
         </div>
         <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
-        <ScopeApprovalBanner key={id} taskId={id} />
+        {!terminal && <ScopeApprovalBanner key={id} taskId={id} />}
         {/* Tabs */}
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <TabsList variant="default" className="min-w-max">

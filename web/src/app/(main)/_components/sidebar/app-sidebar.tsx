@@ -12,7 +12,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
+import { WorkingIndicator } from "@/components/working-indicator";
 import { APP_CONFIG } from "@/config/app-config";
 import { useAppVersion } from "@/hooks/use-app-version";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -35,7 +37,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   const variant = isSynced ? sidebarVariant : props.variant;
   const collapsible = isSynced ? sidebarCollapsible : props.collapsible;
-  const { label, revision } = useAppVersion();
+  const { label, revision, title } = useAppVersion();
+  const { state, isMobile } = useSidebar();
+  const iconsOnly = state === "collapsed" && !isMobile;
 
   return (
     <Sidebar {...props} variant={variant} collapsible={collapsible}>
@@ -45,15 +49,24 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuButton asChild className="h-auto items-start py-1.5">
               <Link prefetch={false} href="/function/tasks" className="items-start">
                 {/* Collapsed to icons, the wordmark keeps only its initial. */}
-                <span className="hidden font-semibold text-base group-data-[collapsible=icon]:block">A</span>
-                <span className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
-                  <span className="font-semibold text-base leading-tight">{APP_CONFIG.name}</span>
-                  {/* The running version, directly under the name: the first thing
-                      to read when reporting a problem. */}
-                  <span className="truncate font-mono text-[10px] text-muted-foreground leading-tight">
-                    {label}
-                    {revision ? ` · ${revision}` : ""}
+                <span className="relative hidden font-semibold text-base group-data-[collapsible=icon]:block">
+                  A{iconsOnly && <WorkingIndicator collapsed />}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 group-data-[collapsible=icon]:hidden">
+                  <span className="flex min-w-0 items-baseline gap-1.5 leading-tight">
+                    <span className="truncate font-semibold text-base">{APP_CONFIG.name}</span>
+                    {/* The running version sits right after the name at all times:
+                        the first thing to read when reporting a problem. */}
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground leading-none" title={title}>
+                      {label}
+                    </span>
+                    <WorkingIndicator />
                   </span>
+                  {revision && (
+                    <span className="truncate font-mono text-[10px] text-muted-foreground leading-tight">
+                      {revision}
+                    </span>
+                  )}
                 </span>
               </Link>
             </SidebarMenuButton>

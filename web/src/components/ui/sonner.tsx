@@ -47,6 +47,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       position="bottom-right"
       offset={{ bottom: "1.5rem", right: "0.75rem" }}
       mobileOffset={{ bottom: "6.5rem" }}
+      // Every toast can be closed by hand (X) and none lingers forever: scope
+      // and approval messages carry task context and auto-dismiss as usual.
+      closeButton
+      duration={6000}
       {...props}
     />
   )
