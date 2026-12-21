@@ -103,7 +103,7 @@ export default function LoginPage() {
           <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
-          <AsciiLogo className="relative text-[7px] text-primary-foreground" />
+          <AsciiLogo className="relative text-[10px] text-primary-foreground" />
         </div>
       </div>
 

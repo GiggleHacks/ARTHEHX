@@ -44,8 +44,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuButton asChild>
               <Link prefetch={false} href="/function/tasks">
                 {/* The wordmark spells the name already, so the label is only rendered open. */}
-                <AsciiLogo className="hidden text-[5.5px] group-data-[collapsible=icon]:block" compact />
-                <AsciiLogo className="text-[5.5px] text-sidebar-foreground group-data-[collapsible=icon]:hidden" />
+                <AsciiLogo className="hidden text-[6px] group-data-[collapsible=icon]:block" compact />
+                <AsciiLogo className="text-[6px] text-sidebar-foreground group-data-[collapsible=icon]:hidden" />
                 <span className="font-semibold text-base group-data-[collapsible=icon]:hidden">{APP_CONFIG.name}</span>
               </Link>
             </SidebarMenuButton>

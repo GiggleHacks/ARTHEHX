@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 const GLYPHS: Record<string, readonly string[]> = {
   A: [" ██ ", "█  █", "████", "█  █", "█  █"],
   r: ["    ", "    ", "██▀ ", "█   ", "█   "],
-  t: [" █  ", "███ ", " █  ", " █  ", " ▀█ "],
+  t: [" █  ", "███ ", " █  ", " █  ", "▄█  "],
   H: ["█  █", "█  █", "████", "█  █", "█  █"],
   E: ["████", "█   ", "███ ", "█   ", "████"],
   x: ["    ", "    ", "█  █", " ██ ", "█  █"],
@@ -15,12 +15,12 @@ const GLYPHS: Record<string, readonly string[]> = {
 
 const WORDMARK = "ArtHEHx";
 
-// One line per row, glyphs separated by a space, so the art reads right no
-// matter how the caller scales it (font size stays the only knob).
+// One line per row, glyphs separated by two spaces, so the letters stay apart
+// even when the caller scales the art down.
 const ART = [0, 1, 2, 3, 4].map((row) =>
   WORDMARK.split("")
     .map((c) => GLYPHS[c]?.[row] ?? "    ")
-    .join(" "),
+    .join("  "),
 );
 
 // Compact form for the icon-collapsed sidebar: the leading letter only.
