@@ -243,6 +243,48 @@ function InterceptPendingBadge() {
   );
 }
 
+// StartHereBadge floats a red "Start here" tag over the LLM entry while no
+// provider is connected: the first thing a new console needs. It disappears as
+// soon as one is configured, and shrinks to a dot when the sidebar is collapsed
+// to icons.
+function StartHereBadge() {
+  const { state, isMobile } = useSidebar();
+  const [configured, setConfigured] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    async function load() {
+      try {
+        const s = await api.stats();
+        if (live) setConfigured(Boolean(s.llm_configured));
+      } catch {
+        /* ignore */
+      }
+    }
+    void load();
+    const stopPolling = setVisibleInterval(load, 15000);
+    return () => {
+      live = false;
+      stopPolling();
+    };
+  }, []);
+  if (configured !== false) return null;
+  if (state === "collapsed" && !isMobile) {
+    return (
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-1 right-1 z-10 size-2 animate-pulse rounded-full bg-red-500 ring-2 ring-sidebar"
+      />
+    );
+  }
+  return (
+    <span className="pointer-events-none absolute -top-2.5 left-2 z-20 animate-pulse rounded-full bg-red-500 px-1.5 py-0.5 font-semibold text-[10px] text-white leading-none shadow-sm ring-1 ring-background">
+      {t("Start here")}
+      {/* Caret pointing down at the LLM icon. */}
+      <span className="absolute top-full left-2 size-1.5 -translate-y-1 rotate-45 bg-red-500" />
+    </span>
+  );
+}
+
 function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
   return (
     <SidebarMenuItem>
@@ -258,6 +300,7 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
         </Link>
       </SidebarMenuButton>
       {item.id === "approvals" ? <InterceptPendingBadge /> : <NavItemBadge badge={item.badge} />}
+      {item.id === "llm" && <StartHereBadge />}
     </SidebarMenuItem>
   );
 }

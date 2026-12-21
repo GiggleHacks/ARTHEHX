@@ -3004,5 +3004,6 @@
   "View the full value in Raw.": "切換至原始檢視以查看完整內容。",
   "PoE L{level}": "PoE 等級 {level}",
   "Optional - empty means no password": "可選 - 留空表示不設密碼",
-  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "首次使用 ArtHEHx？安裝權杖已自動填入。密碼長度不限，留空即可無密碼登入。"
+  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "首次使用 ArtHEHx？安裝權杖已自動填入。密碼長度不限，留空即可無密碼登入。",
+  "Start here": "從這裡開始"
 }

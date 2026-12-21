@@ -3004,5 +3004,6 @@
   "PoE L{level}": "PoE L{level}",
   "This shared browser is running headless. Interactive logins that need a real browser (MFA, SSO, WebAuthn, anti-automation checks) may fail. Start ARTEX with -shared-browser-headed (env ARTEX_BROWSER_HEADED=true) and a DISPLAY/X server to use headed mode.": "Browser bersama ini berjalan dalam mode headless. Login interaktif yang memerlukan browser nyata (MFA, SSO, WebAuthn, pemeriksaan anti-otomatisasi) dapat gagal. Mulai ARTEX dengan -shared-browser-headed (env ARTEX_BROWSER_HEADED=true) dan server DISPLAY/X untuk memakai mode headed.",
   "Optional - empty means no password": "Opsional - kosong berarti tanpa kata sandi",
-  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "Pertama kali menggunakan ArtHEHx? Token setup sudah terisi. Tetapkan kata sandi berapa pun panjangnya, atau biarkan kosong untuk masuk tanpa kata sandi."
+  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "Pertama kali menggunakan ArtHEHx? Token setup sudah terisi. Tetapkan kata sandi berapa pun panjangnya, atau biarkan kosong untuk masuk tanpa kata sandi.",
+  "Start here": "Mulai di sini"
 }

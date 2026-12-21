@@ -3004,5 +3004,6 @@
   "View the full value in Raw.": "Consulta el valor completo en la vista sin formato.",
   "PoE L{level}": "PoE N{level}",
   "Optional - empty means no password": "Opcional: vacío significa sin contraseña",
-  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "¿Primera vez usando ArtHEHx? El token de configuración se rellena solo. Define una contraseña de cualquier longitud, o déjala vacía para entrar sin contraseña."
+  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "¿Primera vez usando ArtHEHx? El token de configuración se rellena solo. Define una contraseña de cualquier longitud, o déjala vacía para entrar sin contraseña.",
+  "Start here": "Empieza aquí"
 }

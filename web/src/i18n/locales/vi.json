@@ -3004,5 +3004,6 @@
   "View the full value in Raw.": "Xem giá trị đầy đủ ở chế độ thô.",
   "PoE L{level}": "PoE cấp {level}",
   "Optional - empty means no password": "Tùy chọn - để trống nghĩa là không có mật khẩu",
-  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "Lần đầu dùng ArtHEHx? Token setup đã được điền sẵn. Đặt mật khẩu tùy độ dài, hoặc để trống để đăng nhập không cần mật khẩu."
+  "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.": "Lần đầu dùng ArtHEHx? Token setup đã được điền sẵn. Đặt mật khẩu tùy độ dài, hoặc để trống để đăng nhập không cần mật khẩu.",
+  "Start here": "Bắt đầu tại đây"
 }
