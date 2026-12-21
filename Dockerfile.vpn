@@ -1,0 +1,18 @@
+# The VPN sidecar: it needs the host network namespace and NET_ADMIN, so it is
+# built on its own instead of borrowing the panel image.
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/artex-vpn/ ./cmd/artex-vpn/
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN set -eu; \
+    case "${TARGETARCH}" in amd64|arm64) ;; *) echo "TARGETARCH must be amd64 or arm64" >&2; exit 1 ;; esac; \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/artex-vpn ./cmd/artex-vpn
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      wireguard-tools iproute2 iptables curl ca-certificates procps \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/artex-vpn /usr/local/bin/artex-vpn
+ENTRYPOINT ["/usr/local/bin/artex-vpn"]

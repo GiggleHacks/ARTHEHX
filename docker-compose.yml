@@ -141,8 +141,13 @@ services:
       ARTEX_SANDBOX_INTERACTIVE_SHELL: ${ARTEX_SANDBOX_INTERACTIVE_SHELL:-}
       ARTEX_RUNNER_URL: ${ARTEX_RUNNER_URL:-http://artex-runner:8789}
       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
+      # WireGuard sidecar (host network). Empty URL = the VPN page reports the
+      # sidecar as absent and everything behaves as before.
+      ARTEX_VPN_URL: ${ARTEX_VPN_URL:-http://host.docker.internal:8790}
+      ARTEX_VPN_TOKEN: ${ARTEX_VPN_TOKEN:-}
     ports:
-      - "${ARTEX_BIND_ADDR:-127.0.0.1}:8787:8787"
+      # Host side 9787: 8787 is taken on this machine by another local tool.
+      - "${ARTEX_BIND_ADDR:-127.0.0.1}:9787:8787"
       - "127.0.0.1:8788:8788"
     volumes:
       # Bind the runtime data directory (traffic index, task files, transcripts, etc.) to data/ in the project root,
@@ -154,6 +159,31 @@ services:
       # Mount skills/ from the project root into the container (overriding the image's built-in /app/skills);
       # skill changes require no image rebuild — the container reads the host copy.
       - ./skills:/app/skills
+    logging: *default-logging
+    restart: unless-stopped
+
+  # WireGuard sidecar. It owns the host tunnel and the kill switch, because the
+  # panel sits in a bridge namespace and task traffic leaves through the docker
+  # bridges, not through the panel. Needs host networking, NET_ADMIN and the tun
+  # device; profiles live in data/vpn.
+  artex-vpn:
+    build:
+      context: .
+      dockerfile: Dockerfile.vpn
+    image: artex-vpn:local
+    network_mode: host
+    # privileged (not just NET_ADMIN): wg-quick writes the host's
+    # net.ipv4.conf.all.src_valid_mark sysctl, which a plain /proc mount refuses.
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      ARTEX_VPN_ADDR: 0.0.0.0:8790
+      ARTEX_VPN_TOKEN: ${ARTEX_VPN_TOKEN:-}
+    volumes:
+      - ./data/vpn:/vpn
     logging: *default-logging
     restart: unless-stopped
 

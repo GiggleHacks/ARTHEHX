@@ -2,14 +2,18 @@
 
 import { type ReactNode, useEffect, useId, useState } from "react";
 
+import { Play as PlayIcon } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LOCALES, type Locale, locale, setLocale, t } from "@/i18n";
+import { useAlertSound } from "@/hooks/use-alert-sound";
 import { api } from "@/lib/api";
 import { type FontKey, fontOptions } from "@/lib/fonts/registry";
+import { ALERT_SOUNDS, playAlert, setAlertSound } from "@/lib/sounds/alerts";
 import type { ContentLayout, NavbarStyle, SidebarCollapsible, SidebarVariant } from "@/lib/preferences/layout";
 import {
   applyContentLayout,
@@ -39,6 +43,7 @@ export function LayoutControls({
 }) {
   const id = useId();
   const [version, setVersion] = useState("");
+  const alertSound = useAlertSound();
   useEffect(() => {
     if (!open || version) return;
     api
@@ -329,8 +334,46 @@ export function LayoutControls({
               </ToggleGroup>
             </div>
 
-            <Button type="button" size="sm" variant="outline" className="w-full text-xs" onClick={handleRestore}>
-              {t("Restore Defaults")}
+            {/* Sounds: pick the tone played when a finding lands, and hear it here. */}
+            <div className="space-y-1">
+              <div id={`${id}-sounds`} className="select-none font-medium text-xs leading-none">
+                {t("Sounds")}
+              </div>
+              <div className="flex flex-col gap-1">
+                {ALERT_SOUNDS.map((option) => (
+                  <div key={option.id} className="flex items-center justify-between gap-2">
+                    <Label htmlFor={`${id}-sound-${option.id}`} className="flex-1 font-normal text-xs">
+                      <input
+                        id={`${id}-sound-${option.id}`}
+                        type="radio"
+                        name={`${id}-sound`}
+                        className="accent-primary"
+                        checked={alertSound === option.id}
+                        onChange={() => {
+                          setAlertSound(option.id);
+                          playAlert(option.id);
+                        }}
+                      />
+                      <span className="ml-2">{t(option.label)}</span>
+                      <span className="ml-2 text-muted-foreground text-xs">{t(option.hint)}</span>
+                    </Label>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-6"
+                      aria-label={t("Play {sound}", { sound: option.label })}
+                      onClick={() => playAlert(option.id)}
+                    >
+                      <PlayIcon className="size-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <p className="text-muted-foreground text-xs">{t("Played when a finding is recorded.")}</p>
+            </div>
+
+            <Button type="button" size="sm" variant="outline" className="w-full text-xs" onClick={handleRestore}>              {t("Restore Defaults")}
             </Button>
           </div>
           {version && (

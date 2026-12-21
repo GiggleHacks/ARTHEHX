@@ -19,6 +19,7 @@ import {
   Send,
   Settings2,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Target,
   Terminal,
@@ -123,6 +124,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "chat-bridge", title: t("Chat bot"), url: "/system/chat-bridge", icon: Send },
       { id: "logs", title: t("Logs"), url: "/system/logs", icon: ScrollText },
       { id: "settings", title: t("System Settings"), url: "/system/settings", icon: Settings2 },
+      { id: "vpn", title: t("VPN"), url: "/system/vpn", icon: ShieldCheck },
     ],
   },
 ];

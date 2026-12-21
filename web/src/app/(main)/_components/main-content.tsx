@@ -8,6 +8,8 @@ import { X } from "lucide-react";
 
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { APP_CONFIG } from "@/config/app-config";
+import { useAppVersion } from "@/hooks/use-app-version";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
@@ -36,6 +38,7 @@ const UPDATE_DISMISSED_KEY = "artex-update-dismissed";
 
 export function MainContent({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const { label } = useAppVersion();
   // Only set when the backend has the opt-in update check on (ARTEX_UPDATE_CHECK) and found a newer release.
   const [latest, setLatest] = useState("");
   // Set when the server started with agent isolation degraded (server/isolation.go): the self-test failure.
@@ -110,6 +113,11 @@ export function MainContent({ children }: { children: ReactNode }) {
         <div className="flex w-full items-center justify-between px-4 lg:px-6">
           <div className="flex items-center gap-1 lg:gap-2">
             <SidebarTrigger className="-ml-1" />
+            {/* Version at the top left, always: the running revision is the first
+                thing to read when reporting a problem. */}
+            <span className="hidden max-w-40 truncate font-mono text-muted-foreground text-xs sm:inline">
+              {APP_CONFIG.name} {label}
+            </span>
             <Separator
               orientation="vertical"
               className="mx-2 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"

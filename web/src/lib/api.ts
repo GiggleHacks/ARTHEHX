@@ -422,6 +422,26 @@ export const api = {
   changePassword: (oldPassword: string, newPassword: string) =>
     post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
 
+  // ---- vpn (WireGuard sidecar) ----
+  vpnStatus: () =>
+    get<{ connected: boolean; profile: string; kill_switch: boolean; exit_ip: string; host_ip: string; last_error: string }>(
+      "/vpn/status",
+    ),
+  vpnProfiles: () => get<{ profiles: string[]; active: string }>("/vpn/profiles"),
+  vpnUpload: (name: string, body: string) =>
+    http<{ ok: boolean }>(`/vpn/profiles?name=${encodeURIComponent(name)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain" },
+      body,
+    }),
+  vpnDeleteProfile: (name: string) =>
+    http<{ ok: boolean }>(`/vpn/profiles?name=${encodeURIComponent(name)}`, { method: "DELETE" }),
+  vpnConnect: (name: string, killSwitch: boolean) =>
+    post<{ connected: boolean }>("/vpn/connect", { name, kill_switch: killSwitch }),
+  vpnDisconnect: () => post<{ connected: boolean }>("/vpn/disconnect", {}),
+  vpnTest: (name: string) =>
+    post<{ ok: boolean; exit_ip?: string; latency_ms?: number; host_ip?: string; error?: string }>("/vpn/test", { name }),
+
   // ---- tasks ----
   tasks: (companyId: number | null = null) =>
     get<{ tasks: Task[]; active: string }>(`/tasks${companyId ? `?company=${companyId}` : ""}`).then((r) => ({

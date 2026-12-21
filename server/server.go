@@ -56,6 +56,7 @@ type Server struct {
 	dnslogCfgFn   func() (dnslogConfigValue, error) // optional test seam; nil reads DB setting
 	m             *Manager
 	engine        *Engine
+	vpn           *vpnClient // nil when ARTEX_VPN_URL is empty
 	ctx           context.Context
 
 	proxyChecks sync.Map // ids of the proxy pool entries being checked
@@ -262,6 +263,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	}
 	s.initSetupToken()
 	s.loadPasswordVersion()
+	s.vpn = newVPNClient()
 	s.initSideQuestions()
 	// Circuit-breaker thresholds/cooldowns are hot parameters on the failure path; push the global retry policy to the Registry once at startup,
 	// and again on every policy save (saveLLMRetryPolicy).
@@ -906,6 +908,15 @@ func (s *Server) apiRoutes() *apiMux {
 
 	s.handle(mux, "GET /api/health", perm.Public, s.health)
 	s.handle(mux, "GET /api/ready", perm.Public, s.ready)
+
+	// WireGuard sidecar: upload, test, connect and the kill switch.
+	s.handle(mux, "GET /api/vpn/status", perm.Authenticated, s.vpnStatus)
+	s.handle(mux, "GET /api/vpn/profiles", perm.Authenticated, s.vpnProfiles)
+	s.handle(mux, "PUT /api/vpn/profiles", perm.Authenticated, s.vpnUpload)
+	s.handle(mux, "DELETE /api/vpn/profiles", perm.Authenticated, s.vpnDeleteProfile)
+	s.handle(mux, "POST /api/vpn/connect", perm.Authenticated, s.vpnConnect)
+	s.handle(mux, "POST /api/vpn/disconnect", perm.Authenticated, s.vpnDisconnect)
+	s.handle(mux, "POST /api/vpn/test", perm.Authenticated, s.vpnTest)
 	s.handle(mux, "GET /api/stats", perm.Authenticated, s.stats)
 	s.handle(mux, "GET /api/logs", perm.Authenticated, s.getLogs)
 	s.handle(mux, "GET /api/logs/history", perm.Authenticated, s.getLogsHistory)
