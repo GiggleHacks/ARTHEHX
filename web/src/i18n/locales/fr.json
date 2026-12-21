@@ -3035,5 +3035,9 @@
   "Falling two-tone alarm": "Alarme descendante à deux tons",
   "Single high tick": "Tic aigu unique",
   "Harsh repeating buzz": "Bourdonnement répété et rude",
-  "Soft descending pluck": "Pincement doux descendant"
+  "Soft descending pluck": "Pincement doux descendant",
+  "Studio": "Studio",
+  "Optional extras: sounds for what happens, and the look of the console.": "Extras facultatifs : sons des événements et apparence de la console.",
+  "Appearance": "Apparence",
+  "Theme preset, mode, font and layout live in the preferences panel, behind your name in the sidebar.": "Le thème, le mode, la police et la mise en page sont dans le panneau de préférences, sous votre nom dans la barre latérale."
 }

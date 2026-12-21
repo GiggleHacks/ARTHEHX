@@ -3035,5 +3035,9 @@
   "Falling two-tone alarm": "Còi báo hai tông giảm dần",
   "Single high tick": "Tiếng tách cao",
   "Harsh repeating buzz": "Tiếng rè lặp gắt",
-  "Soft descending pluck": "Tiếng gảy nhẹ giảm dần"
+  "Soft descending pluck": "Tiếng gảy nhẹ giảm dần",
+  "Studio": "Studio",
+  "Optional extras: sounds for what happens, and the look of the console.": "Optional extras: sounds for what happens, and the look of the console.",
+  "Appearance": "Giao diện",
+  "Theme preset, mode, font and layout live in the preferences panel, behind your name in the sidebar.": "Theme preset, mode, font and layout live in the preferences panel, behind your name in the sidebar."
 }

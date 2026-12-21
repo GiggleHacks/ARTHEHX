@@ -3035,5 +3035,9 @@
   "Falling two-tone alarm": "Alarma descendente de dos tonos",
   "Single high tick": "Tic agudo único",
   "Harsh repeating buzz": "Zumbido repetido y áspero",
-  "Soft descending pluck": "Pulsación suave descendente"
+  "Soft descending pluck": "Pulsación suave descendente",
+  "Studio": "Estudio",
+  "Optional extras: sounds for what happens, and the look of the console.": "Extras opcionales: sonidos para lo que ocurre y el aspecto de la consola.",
+  "Appearance": "Apariencia",
+  "Theme preset, mode, font and layout live in the preferences panel, behind your name in the sidebar.": "El tema, el modo, la fuente y el diseño están en el panel de preferencias, bajo tu nombre en la barra lateral."
 }

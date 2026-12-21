@@ -125,6 +125,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "logs", title: t("Logs"), url: "/system/logs", icon: ScrollText },
       { id: "settings", title: t("System Settings"), url: "/system/settings", icon: Settings2 },
       { id: "vpn", title: t("VPN"), url: "/system/vpn", icon: ShieldCheck },
+      { id: "studio", title: t("Studio"), url: "/system/studio", icon: Sparkles },
     ],
   },
 ];
