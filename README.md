@@ -63,8 +63,8 @@ instantiates them per task from the Docker socket, and a plain `docker compose u
 does not build them, so the first task of a fresh install would fail with
 `No such image: artex-egress-proxy:local` (#900).
 
-Open **http://localhost:8787**. On the first visit `/setup` asks for the one-time setup token
-printed at startup:
+Open **http://localhost:8787**. On the first visit `/setup` fills the one-time setup token in by
+itself; the server log still prints it if you need it:
 
 ```bash
 docker compose logs artex | grep "Setup token"
@@ -318,10 +318,6 @@ worker remains confined to the intent it claimed.
   addresses for the task, as a click does, and creates no rule and no exemption. Turbo is not the
   target gate switch: the gate stays on, a target or a call that a block or deny rule refuses stays
   refused, and sandbox egress, platform exemptions and every other network control are unchanged.
-  Turbo approves a Task Scope entry only when it falls inside the scope the operator approved: a
-  subdomain of an approved domain, an address or range inside an approved range, a company the
-  operator granted. Anything else the agent asks for waits for an operator, because the agent reads
-  content the target controls and must not widen the engagement's scope on its own.
   Two kinds of request still wait for an operator: the approval of a command that a deny rule
   matches or may match (the ask stands for the deny rule, or outranks it), and the built-in
   approvals of persistent changes (custom tools, MCP servers, skills).
@@ -401,8 +397,8 @@ The script detects or installs Docker, then offers **① all-Docker** (writes `.
 panel, runner and sandbox images, starts the stack) or **② local build and run** (generates
 `config.json`, builds the embedded binary, starts it).
 
-Open **http://localhost:8787**; `/setup` asks for the one-time setup token printed at startup
-(`docker compose logs artex | grep "Setup token"`).
+Open **http://localhost:8787**; `/setup` fills the one-time setup token in by itself
+(`docker compose logs artex | grep "Setup token"` still prints it).
 
 The UI listens on `127.0.0.1` by default. To reach it from another machine (or from Windows when
 ARTEX runs inside WSL), set `ARTEX_BIND_ADDR=0.0.0.0` in `.env` (the setup token still protects the

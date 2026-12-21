@@ -154,7 +154,7 @@ export default function LoginPage() {
               </Label>
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full" disabled={loading || !password || !agreed}>
+            <Button type="submit" className="w-full" disabled={loading || !agreed}>
               {loading ? t("Signing in...") : t("Sign in")}
             </Button>
           </form>

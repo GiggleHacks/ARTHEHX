@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Autumn-27/artex/db"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // jwtKeyDirs returns fresh key, data and legacy base dirs and points
@@ -364,17 +365,53 @@ func TestAuthInitRequiresSetupToken(t *testing.T) {
 	}
 }
 
+// An empty password is a real choice, not an unset one: it is stored as a hash
+// of "" (so login then takes the empty string) and the instance counts as set up.
+func TestAuthInitAcceptsEmptyPassword(t *testing.T) {
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		db.SkipPGUnavailable(t, err)
+	}
+	defer m.Close()
+	defer clearArtexPassword(t, m)()
+	if _, err := m.pg.Exec(`DELETE FROM settings WHERE key=$1 OR key=$2`, authPassKey, authPwdVersionKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.pg.Exec(`UPDATE users SET password_hash=NULL WHERE lower(username)=lower($1)`, artexUsername); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{m: m, jwtKey: []byte("0123456789abcdef0123456789abcdef")}
+	s.initSetupToken()
+	w := httptest.NewRecorder()
+	body := `{"password":"","setup_token":"` + s.setupToken + `"}`
+	s.authInit(w, httptest.NewRequest("POST", "/api/auth/init", strings.NewReader(body)))
+	if w.Code != 200 {
+		t.Fatalf("empty password: status=%d want 200; body=%s", w.Code, w.Body.String())
+	}
+	u, err := m.pg.GetUserByUsername(artexUsername)
+	if err != nil || u == nil {
+		t.Fatalf("ARTEX user: %v, %v", u, err)
+	}
+	if u.PasswordHash == "" {
+		t.Fatal("no hash stored for the empty password")
+	}
+	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte("")) != nil {
+		t.Fatal("stored hash does not match the empty password")
+	}
+}
+
 func TestValidatePassword(t *testing.T) {
 	for _, tc := range []struct {
 		name, pw string
 		wantErr  bool
 	}{
-		{"empty", "", true},
-		{"eight chars, the old minimum", "12345678", true},
-		{"eleven chars", "12345678901", true},
+		{"empty, no password at all", "", false},
+		{"three characters", "123", false},
+		{"eight chars, the old minimum", "12345678", false},
+		{"eleven chars", "12345678901", false},
 		{"twelve chars", "123456789012", false},
-		{"twelve multibyte chars counted as runes not bytes", strings.Repeat("€", 12), false},
-		{"four chars reach 12 bytes but only 4 runes", strings.Repeat("€", 4), true},
+		{"multibyte runes count as bytes here", strings.Repeat("€", 4), false},
 		{"72 bytes", strings.Repeat("a", 72), false},
 		{"73 bytes exceeds the bcrypt cap", strings.Repeat("a", 73), true},
 	} {

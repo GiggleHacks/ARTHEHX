@@ -41,10 +41,8 @@ export function ChangePasswordDialog({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!oldPassword || !newPassword) {
-      toast.error(t("Fill in the current password and the new password"));
-      return;
-    }
+    // Both fields may be empty: an account without a password has an empty
+    // current one, and an empty new password clears it again.
     if (newPassword !== confirmPassword) {
       toast.error(t("The two new passwords do not match"));
       return;

@@ -41,12 +41,12 @@ const (
 	// authLegacyRefusedKey set to "1" refuses tokens without a session row.
 	authLegacyRefusedKey = "auth.legacy_tokens_refused"
 
-	// The lower bound matches the setup page's frontend validation — validation that
-	// lives only in the frontend is as good as none: hitting the API directly bypasses
-	// it. The upper bound is bcrypt's hard limit: past 72 bytes GenerateFromPassword returns ErrPasswordTooLong; rejecting early beats a cryptic "password encryption failed".
-	// Both apply to new passwords only (init, change-password); login never checks
-	// length, so passwords set under the old 8-character minimum still log in.
-	minPasswordRunes = 12
+	// No minimum length (0 characters is valid), so only bcrypt's hard limit is
+	// enforced: past 72 bytes GenerateFromPassword returns ErrPasswordTooLong;
+	// rejecting early beats a cryptic "password encryption failed".
+	// It applies to new passwords only (init, change-password); login never
+	// checks length.
+	minPasswordRunes = 0
 	maxPasswordBytes = 72
 
 	pwdLimitTokenPrefix = "tok:"
@@ -66,10 +66,9 @@ const (
 )
 
 // validatePassword returns an empty string when passing, otherwise a reason ready to show the user.
+// No minimum: a short password is the operator's call, and the empty password is a
+// valid one (a bcrypt hash of "" is stored), so only the size limit remains.
 func validatePassword(pw string) string {
-	if utf8.RuneCountInString(pw) < minPasswordRunes {
-		return fmt.Sprintf("Password must be at least %d characters", minPasswordRunes)
-	}
 	if len(pw) > maxPasswordBytes {
 		return fmt.Sprintf("Password must not exceed %d bytes", maxPasswordBytes)
 	}
@@ -835,6 +834,18 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"initialized": u != nil && u.PasswordHash != ""})
 }
 
+// GET /api/auth/setup-token — the active one-time setup token, so the setup page
+// can prefill the field instead of sending the operator to the server console.
+// It is public on purpose: whoever can reach the console can already read the
+// same value from the startup log, and it stops working at the first claim.
+// Empty once a password is set (or when the state is unreadable).
+func (s *Server) authSetupToken(w http.ResponseWriter, r *http.Request) {
+	s.setupMu.Lock()
+	token := s.setupToken
+	s.setupMu.Unlock()
+	writeJSON(w, 200, map[string]any{"token": token})
+}
+
 // setupTokenOut is where the setup token is printed: the stderr of the process.
 // It is a variable so that tests can capture it.
 var setupTokenOut io.Writer = os.Stderr
@@ -984,8 +995,10 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		Password   string `json:"password"`
 		SetupToken string `json:"setup_token"`
 	}
-	if err := decode(w, r, &req); err != nil || req.Password == "" {
-		writeErr(w, 400, "Password cannot be empty")
+	// An empty password is allowed: bcrypt hashes "" and login then takes the
+	// empty string, so "no password" is a real choice, not an unset one.
+	if err := decode(w, r, &req); err != nil {
+		writeErr(w, 400, "Invalid request format")
 		return
 	}
 	// 403, not 401: the frontend treats any 401 as an expired session and redirects to /login.
@@ -1066,10 +1079,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Invalid request format")
 		return
 	}
-	if req.NewPassword == "" {
-		writeErr(w, 400, "New password cannot be empty")
-		return
-	}
+	// An empty new password is allowed as well (it clears the password).
 	if msg := validatePassword(req.NewPassword); msg != "" {
 		writeErr(w, 400, msg)
 		return

@@ -21,6 +21,7 @@ import (
 // routes tagged perm.Public.
 var wantPublicRoutes = []string{
 	"GET /api/auth/status",
+	"GET /api/auth/setup-token",
 	"POST /api/auth/init",
 	"POST /api/auth/login",
 	"POST /api/auth/change-password",

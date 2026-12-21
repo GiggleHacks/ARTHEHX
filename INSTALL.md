@@ -37,8 +37,8 @@ cd ARTEX
 Choose **1) all-Docker**. The script creates `.env`, starts the stack and prints the URL. It can
 also install Docker on supported Linux distributions.
 
-Open <http://localhost:8787>. On the first visit, `/setup` asks for the one-time setup token printed
-at startup:
+Open <http://localhost:8787>. On the first visit, `/setup` fills the one-time setup token in by
+itself. The server log still prints it, if you need it:
 
 ```bash
 docker compose logs artex | grep "Setup token"
@@ -74,7 +74,8 @@ The two build commands are both needed: `artex-worker` and `artex-egress-proxy` 
 services the runner instantiates per task, and a plain `docker compose up -d --build` skips them
 (the first task then fails with `No such image: artex-egress-proxy:local`, #900).
 
-Open <http://localhost:8787>, paste the setup token, then choose the console password.
+Open <http://localhost:8787>, confirm the prefilled setup token, then choose the console password.
+Any length works, and an empty password is allowed.
 
 Check the stack:
 

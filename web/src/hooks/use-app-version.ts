@@ -29,10 +29,13 @@ export function useAppVersion() {
   }, [pathname]);
 
   const version = server?.version ?? APP_CONFIG.version;
+  const commitShort = (server?.commit ?? "").slice(0, 7);
   return {
     version,
     label: /^v?\d+\.\d+/.test(version) ? `v${version.replace(/^v(?=\d)/, "")}` : version,
-    revision: (server?.commit ?? "").slice(0, 7),
+    // A build without a version tag reports the commit as its version already;
+    // repeating it would print the same hash twice.
+    revision: commitShort && commitShort !== version ? commitShort : "",
     title: [
       version,
       server?.commit ? `commit ${server.commit}` : "",

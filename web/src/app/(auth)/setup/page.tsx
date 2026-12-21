@@ -36,16 +36,18 @@ export default function SetupPage() {
         });
       })
       .finally(() => dispatch({ type: "statusChecked" }));
+    // Fill the token in: the backend hands it out while the instance is
+    // unclaimed, so nobody has to copy it from the server log.
+    api
+      .setupToken()
+      .then(({ token }) => token && dispatch({ type: "formFieldChanged", patch: { setupToken: token } }))
+      .catch(() => undefined);
   }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (password !== confirm) {
       dispatch({ type: "validationFailed", error: t("The two passwords do not match") });
-      return;
-    }
-    if (password.length < 12) {
-      dispatch({ type: "validationFailed", error: t("Password must be at least 12 characters") });
       return;
     }
     dispatch({ type: "submitStarted" });
@@ -87,7 +89,7 @@ export default function SetupPage() {
                     "The backend or database is temporarily unavailable. To avoid overwriting a password already set on this instance, setup is temporarily closed — restore the service and try again.",
                   )
                 : t(
-                    "First time using ARTEX? Enter the setup token from the server log, then set a login password for the account (at least 12 characters)",
+                    "First time using ArtHEHx? The setup token is filled in for you. Set a password of any length, or leave it empty to sign in without one.",
                   )}
             </p>
           </div>
@@ -118,7 +120,7 @@ export default function SetupPage() {
                   type="password"
                   value={password}
                   onChange={(e) => dispatch({ type: "formFieldChanged", patch: { password: e.target.value } })}
-                  placeholder={t("At least 12 characters")}
+                  placeholder={t("Optional - empty means no password")}
                   autoComplete="new-password"
                 />
               </div>
@@ -134,11 +136,7 @@ export default function SetupPage() {
                 />
               </div>
               {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={loading || !setupToken.trim() || !password || !confirm}
-              >
+              <Button type="submit" className="w-full" disabled={loading || !setupToken.trim()}>
                 {loading ? t("Saving...") : t("Set password and sign in")}
               </Button>
               <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
