@@ -111,19 +111,19 @@ func TestPendingScopeTasksSkipsInactiveTasks(t *testing.T) {
 		return task.ID
 	}
 	seed("done", "", "", "done.example.test")
-	seed("created", "idle", "", "idle.example.test")
 	seed("paused", "paused", "", "paused.example.test")
+	fresh := seed("created", "", "fresh objective", "fresh.example.test")
 	live := seed("running", "", "article editing objective", "live.example.test")
 
 	pending, err := as.PendingScopeTasks(3)
 	if err != nil {
 		t.Fatalf("PendingScopeTasks: %v", err)
 	}
-	if len(pending) != 1 || pending[0].TaskID != live {
-		t.Fatalf("pending = %+v, want only the running task %d", pending, live)
+	if len(pending) != 2 || pending[0].TaskID != live || pending[1].TaskID != fresh {
+		t.Fatalf("pending = %+v, want running task %d and created task %d (newest first)", pending, live, fresh)
 	}
-	if pending[0].Name != "article editing objective" {
-		t.Fatalf("pending task label = %q, want description fallback", pending[0].Name)
+	if pending[0].Name != "article editing objective" || pending[1].Name != "fresh objective" {
+		t.Fatalf("pending labels = %q, %q; want description fallback", pending[0].Name, pending[1].Name)
 	}
 }
 

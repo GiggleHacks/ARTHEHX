@@ -22,13 +22,25 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
-import { Bug, Compass, Flag, FlaskConical, Layers, Lightbulb, type LucideIcon, Target } from "lucide-react";
+import {
+  Bug,
+  Compass,
+  Flag,
+  FlaskConical,
+  Layers,
+  Lightbulb,
+  Loader2Icon,
+  type LucideIcon,
+  SparklesIcon,
+  Target,
+} from "lucide-react";
 
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { intlLocale, t } from "@/i18n";
+import { api } from "@/lib/api";
 import { isUnverifiedFact } from "@/lib/dreamer";
 import { type Tone, toneClasses } from "@/lib/status";
 import type { Edge, ExploreKind, TaskNode } from "@/lib/types";
@@ -435,18 +447,47 @@ function NodeDetailSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const [copied, setCopied] = React.useState(false);
+  const [summaries, setSummaries] = React.useState<Record<string, string>>({});
+  const [summaryErrors, setSummaryErrors] = React.useState<Record<string, string>>({});
+  const [summarizingId, setSummarizingId] = React.useState<string | null>(null);
   const meta = node ? (typeMeta[viewKind(node)] ?? typeMeta.intent) : null;
   const Icon = meta?.icon;
   const status = node && isUnverifiedFact(node) ? t("Unverified") : node?.state;
   const raw = node ? JSON.stringify(node, null, 2) : "";
   const memberIds = node ? digestMemberIds(node) : [];
   const members = memberIds.map((id) => nodesById.get(id)).filter((m): m is TaskNode => !!m);
+  const summary = node ? (summaries[node.id] ?? "") : "";
+  const summaryError = node ? (summaryErrors[node.id] ?? "") : "";
+  const summarizing = node ? summarizingId === node.id : false;
 
   const copy = () => {
     void navigator.clipboard?.writeText(raw).then(() => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     });
+  };
+
+  const summarize = async () => {
+    if (!node || summarizing) return;
+    const id = node.id;
+    setSummarizingId(id);
+    setSummaryErrors((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    try {
+      const result = await api.summarize(raw);
+      setSummaries((prev) => ({ ...prev, [id]: result.summary }));
+    } catch (error) {
+      setSummaryErrors((prev) => ({
+        ...prev,
+        [id]: (error as Error).message || t("Failed"),
+      }));
+    } finally {
+      setSummarizingId((current) => (current === id ? null : current));
+    }
   };
 
   return (
@@ -561,6 +602,34 @@ function NodeDetailSheet({
                     </section>
                   </>
                 )}
+
+                <section>
+                  <div className="bg-muted/30 rounded-lg border p-3">
+                    <button
+                      type="button"
+                      onClick={() => void summarize()}
+                      disabled={summarizing}
+                      className="bg-background hover:bg-accent flex w-full items-center justify-center gap-2 rounded-md border px-3 py-2 font-medium text-sm shadow-sm transition-colors disabled:opacity-60"
+                    >
+                      {summarizing ? (
+                        <Loader2Icon className="size-4 animate-spin" />
+                      ) : (
+                        <SparklesIcon className="size-4 text-amber-500" />
+                      )}
+                      {summarizing ? t("Summarizing…") : t("Summarize this")}
+                    </button>
+                    {summaryError && (
+                      <p className="text-destructive mt-2 text-xs">
+                        {t("Failed to summarize: {error}", { error: summaryError })}
+                      </p>
+                    )}
+                    {summary && (
+                      <p className="text-foreground mt-3 border-t pt-3 text-sm leading-relaxed whitespace-pre-wrap">
+                        {summary}
+                      </p>
+                    )}
+                  </div>
+                </section>
 
                 <section className="border-t pt-3">
                   <div className="mb-1.5 flex items-center justify-between">

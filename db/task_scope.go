@@ -719,11 +719,13 @@ type PendingScopeTask struct {
 // rows never do, so approving one would only hide the row.
 const approvableScopeKinds = `('company','root_domain','subdomain','ip','cidr')`
 
-// PendingScopeTasks lists, per active task (queued or running), how many egress
-// scope rows still await an operator, with a few labels for the alert. Newest
-// task first. Finished, paused and never-started tasks are not blocking an agent,
-// so their leftover rows must not keep the global alert up forever. The label
-// falls back to the description when a task has no name.
+// PendingScopeTasks lists, per active task (created, queued or running and not
+// paused), how many egress scope rows still await an operator, with a few labels
+// for the alert. Newest task first. Finished and paused tasks are not blocking an
+// agent, so their leftover rows must not keep the global alert up forever. The
+// label falls back to the description when a task has no name. "created" is
+// included because a freshly started task keeps that persisted lifecycle status
+// until it reaches a terminal state.
 func (s *AssetStore) PendingScopeTasks(sampleLimit int) ([]PendingScopeTask, error) {
 	if sampleLimit <= 0 {
 		sampleLimit = 3
@@ -735,7 +737,9 @@ SELECT ts.task_id,
          WHERE p.task_id=ts.task_id AND NOT p.approved_by_operator AND p.kind IN ` + approvableScopeKinds + `),
        COALESCE(json_agg(DISTINCT COALESCE(ts.domain, host(ts.net), ts.value, 'company '||COALESCE(ts.company_id,0)))::text, '[]')
 FROM task_scope ts
-JOIN tasks t ON t.id=ts.task_id AND t.deleted_at IS NULL AND t.status IN ('queued','running')
+JOIN tasks t ON t.id=ts.task_id AND t.deleted_at IS NULL
+    AND t.status IN ('created','queued','running')
+    AND NOT COALESCE(t.paused, false)
 WHERE NOT ts.approved_by_operator AND ts.kind IN ` + approvableScopeKinds + `
 GROUP BY ts.task_id, t.id, t.name, t.description
 ORDER BY ts.task_id DESC`)

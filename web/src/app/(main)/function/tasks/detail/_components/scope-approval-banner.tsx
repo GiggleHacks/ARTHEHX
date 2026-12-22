@@ -9,7 +9,12 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { setVisibleInterval } from "@/lib/polling";
-import { pendingScopeApprovals, type ScopeApproval } from "@/lib/scope-approval";
+import {
+  notifyScopeApprovalChanged,
+  pendingScopeApprovals,
+  SCOPE_APPROVAL_CHANGED_EVENT,
+  type ScopeApproval,
+} from "@/lib/scope-approval";
 import type { TaskEgressGrant, TaskScopeRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -22,9 +27,17 @@ export function ScopeApprovalBanner({ taskId }: { taskId: string }) {
   const [egress, setEgress] = useState<TaskEgressGrant[]>([]);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
   const loadedTaskID = useRef<string | null>(null);
   const requestSeq = useRef(0);
 
+  useEffect(() => {
+    const refresh = () => setRefreshTick((tick) => tick + 1);
+    window.addEventListener(SCOPE_APPROVAL_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(SCOPE_APPROVAL_CHANGED_EVENT, refresh);
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshTick re-runs the load after another banner approves scope entries.
   useEffect(() => {
     let live = true;
     if (loadedTaskID.current !== taskId) {
@@ -54,7 +67,7 @@ export function ScopeApprovalBanner({ taskId }: { taskId: string }) {
       live = false;
       stop();
     };
-  }, [taskId]);
+  }, [taskId, refreshTick]);
 
   const pending = rows ? pendingScopeApprovals(rows, taskId, egress) : [];
   if (!rows || pending.length === 0) return null;
@@ -85,6 +98,7 @@ export function ScopeApprovalBanner({ taskId }: { taskId: string }) {
       }
       if (wrote) {
         toast.success(t("Scope approved. Worker egress opens on the task's next command."));
+        notifyScopeApprovalChanged();
       } else {
         // Another operator approved or removed every selected entry before the
         // fresh read; do not claim a grant this click did not create.

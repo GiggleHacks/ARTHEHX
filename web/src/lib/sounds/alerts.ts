@@ -1,8 +1,6 @@
-// Sound cues for what happens in the console. The four main cues are the
-// BondBot audio assets (public/sounds/*.m4a) so they stay recognisable and
-// distinct; the click is a tiny synthesized deep tap so it costs nothing and
-// stays out of the way. Every event has a human label shown in Studio and the
-// preferences popover.
+// Sound cues for what happens in the console. The main cues are the BondBot
+// audio assets (public/sounds/*.m4a) so they stay recognisable and distinct.
+// Every event has a human label shown in Studio and the preferences popover.
 export type AlertSound = "attention" | "breach" | "blip" | "klaxon" | "droplet" | "off";
 
 export const ALERT_SOUNDS: { id: AlertSound; label: string; hint: string }[] = [
@@ -18,7 +16,7 @@ export const ALERT_SOUNDS: { id: AlertSound; label: string; hint: string }[] = [
   { id: "off", label: "Off", hint: "Silent" },
 ];
 
-export type SoundEvent = "finding" | "start" | "finish" | "error" | "click";
+export type SoundEvent = "finding" | "start" | "finish" | "error";
 
 export const SOUND_EVENTS: { id: SoundEvent; label: string; hint: string; sound: AlertSound }[] = [
   {
@@ -35,7 +33,6 @@ export const SOUND_EVENTS: { id: SoundEvent; label: string; hint: string; sound:
   },
   { id: "finish", label: "Finish", hint: "An agent finishes a turn or task", sound: "blip" },
   { id: "error", label: "Error", hint: "An agent turn or an action fails", sound: "klaxon" },
-  { id: "click", label: "Click", hint: "A very light, deep tap when you press a button or link", sound: "droplet" },
 ];
 
 const FILE_SOUNDS: Partial<Record<AlertSound, string>> = {
@@ -130,24 +127,10 @@ export function playAlert(sound: AlertSound = storedAlertSound()) {
   }
 }
 
-// playClick is the very light, deep tap for UI clicks: a short low sine thump,
-// quiet enough to sit under everything else.
-function playClick() {
-  const context = audio();
-  if (!context) return;
-  const now = context.currentTime + 0.005;
-  tone(context, "sine", 150, 70, now, 0.055, 0.05);
-  tone(context, "triangle", 90, 55, now, 0.045, 0.03);
-}
-
 /** playEvent plays the cue wired to a console event type. */
 export function playEvent(event: SoundEvent) {
   if (event === "finding") {
     playAlert(storedAlertSound());
-    return;
-  }
-  if (event === "click") {
-    playClick();
     return;
   }
   if (event === "start") {
@@ -157,24 +140,4 @@ export function playEvent(event: SoundEvent) {
   } else {
     playFile("/sounds/error.m4a", 0.9);
   }
-}
-
-// Install a single delegated click listener for the light UI tap. It ignores
-// disabled controls and text selection, and attaches only once per page.
-let clickInstalled = false;
-export function installClickSound() {
-  if (typeof window === "undefined" || clickInstalled) return;
-  clickInstalled = true;
-  window.addEventListener(
-    "pointerdown",
-    (e) => {
-      if (e.button !== 0) return;
-      const el = (e.target as Element | null)?.closest<HTMLElement>(
-        "button, a[href], [role='button'], [role='menuitem'], [role='option'], [role='tab'], summary",
-      );
-      if (!el || (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true") return;
-      playEvent("click");
-    },
-    { passive: true, capture: true },
-  );
 }

@@ -1218,7 +1218,7 @@ export default function DashboardPage() {
                       </Button>
                       {p.task_id && (
                         <Link
-                          href={`/function/tasks/${p.task_id}`}
+                          href={`/function/tasks/detail?id=${encodeURIComponent(String(p.task_id))}`}
                           className="text-muted-foreground hover:text-foreground"
                           prefetch={false}
                           aria-label={t("Open task")}

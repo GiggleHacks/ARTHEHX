@@ -13,13 +13,13 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { setVisibleInterval } from "@/lib/polling";
+import { notifyScopeApprovalChanged, SCOPE_APPROVAL_CHANGED_EVENT } from "@/lib/scope-approval";
 import { playEvent } from "@/lib/sounds/alerts";
 import { setTitleApprovals } from "@/lib/tab-title";
 import type { InterceptPending, PendingScopeTask } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 4000;
-const DISMISSED_KEY = "artex-approval-alert-dismissed";
 // An approval is the one thing that blocks a running agent; it is worth a sound the
 // first time it appears. Re-alerting every poll would be noise, so a row announces
 // itself once per id.
@@ -29,18 +29,6 @@ function riskTone(level?: string) {
   if (level === "high") return "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400";
   if (level === "medium") return "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400";
   return "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400";
-}
-
-function scopeSignature(pending: InterceptPending[], scopes: PendingScopeTask[]): string {
-  const p = pending
-    .map((x) => x.id)
-    .sort((a, b) => a - b)
-    .join(",");
-  const s = scopes
-    .map((x) => `${x.task_id}:${x.count}`)
-    .sort()
-    .join(",");
-  return `${p}|${s}`;
 }
 
 function scopeLabel(task: PendingScopeTask): string {
@@ -56,7 +44,6 @@ export function ApprovalAlert() {
   const [pending, setPending] = React.useState<InterceptPending[]>([]);
   const [scopes, setScopes] = React.useState<PendingScopeTask[]>([]);
   const [open, setOpen] = React.useState(true);
-  const [dismissed, setDismissed] = React.useState("");
   const [busy, setBusy] = React.useState<Set<number>>(new Set());
   const [scopeBusy, setScopeBusy] = React.useState<Set<number>>(new Set());
   const [approvingAll, setApprovingAll] = React.useState(false);
@@ -64,15 +51,6 @@ export function ApprovalAlert() {
   const [autoBusy, setAutoBusy] = React.useState(false);
   const loaded = React.useRef(false);
   const previousScopeCounts = React.useRef<Map<number, number>>(new Map());
-
-  const dismiss = React.useCallback((sig: string) => {
-    setDismissed(sig);
-    try {
-      sessionStorage.setItem(DISMISSED_KEY, sig);
-    } catch {
-      // Private mode or storage disabled: the dismissal still holds for this page.
-    }
-  }, []);
 
   const load = React.useCallback(async () => {
     const [list, scope] = await Promise.all([
@@ -110,30 +88,19 @@ export function ApprovalAlert() {
     loaded.current = true;
     setPending(list);
     setScopes(scope);
-    setTitleApprovals(list.length);
-    // A dismissed alert stays closed for the exact same queue; a genuinely new
-    // request brings it back open. Never force it open on every poll: clicking
-    // the header must be able to collapse it.
-    if (hasFresh) {
-      try {
-        sessionStorage.removeItem(DISMISSED_KEY);
-      } catch {
-        // ignore
-      }
-      setDismissed("");
-      setOpen(true);
-    }
+    setTitleApprovals(list.length + scope.length);
+    if (hasFresh) setOpen(true);
   }, []);
 
   React.useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(DISMISSED_KEY) ?? "";
-      if (saved) setDismissed(saved);
-    } catch {
-      // ignore
-    }
     void load();
-    return setVisibleInterval(() => void load(), POLL_MS);
+    const refresh = () => void load();
+    window.addEventListener(SCOPE_APPROVAL_CHANGED_EVENT, refresh);
+    const stop = setVisibleInterval(() => void load(), POLL_MS);
+    return () => {
+      window.removeEventListener(SCOPE_APPROVAL_CHANGED_EVENT, refresh);
+      stop();
+    };
   }, [load]);
 
   React.useEffect(() => {
@@ -145,10 +112,10 @@ export function ApprovalAlert() {
 
   const total = pending.length;
   const scopeEntries = scopes.reduce((n, s) => n + s.count, 0);
-  const signature = scopeSignature(pending, scopes);
-  // Dismissal applies to the queue snapshot the operator closed; a new snapshot
-  // (another approval arrived, or scope count changed) shows the alert again.
-  const dismissedNow = dismissed !== "" && dismissed === signature;
+  const firstScope = scopes[0];
+  const firstScopeHref = firstScope
+    ? `/function/tasks/detail?id=${encodeURIComponent(String(firstScope.task_id))}`
+    : "";
 
   async function decide(id: number, decision: "allowed" | "denied") {
     setBusy((b) => new Set(b).add(id));
@@ -219,7 +186,10 @@ export function ApprovalAlert() {
           firstError ||= (e as Error).message;
         }
       }
-      if (approved > 0) toast.success(t("Approved {count}", { count: approved }));
+      if (approved > 0) {
+        toast.success(t("Approved {count}", { count: approved }));
+        notifyScopeApprovalChanged();
+      }
       if (failed > 0) {
         playEvent("error");
         toast.error(t("Approve all failed: {error}", { error: firstError || String(failed) }));
@@ -258,6 +228,7 @@ export function ApprovalAlert() {
       // The operator acted on this row; keep it cleared even if the background
       // poll still returns a snapshot taken before the approval committed.
       setScopes((s) => s.filter((x) => x.task_id !== id));
+      notifyScopeApprovalChanged();
       await load();
     } catch (e) {
       playEvent("error");
@@ -290,7 +261,7 @@ export function ApprovalAlert() {
 
   React.useEffect(() => () => setTitleApprovals(0), []);
 
-  if (dismissedNow || (total === 0 && scopes.length === 0)) return null;
+  if (total === 0 && scopes.length === 0) return null;
 
   return (
     <div
@@ -306,12 +277,17 @@ export function ApprovalAlert() {
         )}
         {total > 0 && scopes.length > 0 && <span className="opacity-60">·</span>}
         {scopes.length > 0 && (
-          <span className={cn(total === 0 && "font-semibold")}>
-            {t("Scope approval needed")} ({scopeEntries})
-          </span>
-        )}
-        {scopes.length > 0 && total === 0 && (
-          <span className="max-w-48 truncate opacity-80">{scopeLabel(scopes[0])}</span>
+          <Link
+            href={firstScopeHref}
+            prefetch={false}
+            title={t("Open task")}
+            className="inline-flex min-w-0 items-center gap-1.5 underline-offset-2 hover:underline"
+          >
+            <span className={cn(total === 0 && "font-semibold")}>
+              {t("Scope approval needed")} ({scopeEntries})
+            </span>
+            {total === 0 && <span className="max-w-48 truncate opacity-80">{scopeLabel(scopes[0])}</span>}
+          </Link>
         )}
         <Button size="xs" onClick={() => void approveAll()} disabled={approvingAll}>
           {approvingAll ? (
@@ -330,15 +306,6 @@ export function ApprovalAlert() {
           className="rounded p-0.5 hover:bg-amber-500/20"
         >
           <ChevronDownIcon className={cn("size-4 transition-transform", open && "rotate-180")} />
-        </button>
-        <button
-          type="button"
-          onClick={() => dismiss(signature)}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-amber-500/20"
-          title={t("Dismiss until something new needs approval")}
-        >
-          <XIcon className="size-3.5" />
-          {t("Dismiss")}
         </button>
       </div>
       {open && (
@@ -374,7 +341,7 @@ export function ApprovalAlert() {
                   </Button>
                   {p.task_id && (
                     <Link
-                      href={`/function/tasks/${p.task_id}`}
+                      href={`/function/tasks/detail?id=${encodeURIComponent(String(p.task_id))}`}
                       className="ml-auto underline-offset-2 hover:underline"
                       prefetch={false}
                     >
@@ -389,14 +356,20 @@ export function ApprovalAlert() {
                 key={s.task_id}
                 className="rounded-md border border-amber-500/40 bg-amber-500/5 px-2 py-1.5 text-amber-900 text-xs dark:text-amber-200"
               >
-                <div className="truncate font-semibold">{scopeLabel(s)}</div>
+                <Link
+                  href={`/function/tasks/detail?id=${encodeURIComponent(String(s.task_id))}`}
+                  prefetch={false}
+                  className="block truncate font-semibold underline-offset-2 hover:underline"
+                >
+                  {scopeLabel(s)}
+                </Link>
                 <div className="truncate opacity-80">{s.samples.join(" · ")}</div>
                 <div className="mt-1 flex items-center gap-1">
                   <Button size="xs" disabled={scopeBusy.has(s.task_id)} onClick={() => void approveScope(s)}>
                     {t("Approve {count} scope entries", { count: s.count })}
                   </Button>
                   <Link
-                    href={`/function/tasks/${s.task_id}`}
+                    href={`/function/tasks/detail?id=${encodeURIComponent(String(s.task_id))}`}
                     className="ml-auto underline-offset-2 hover:underline"
                     prefetch={false}
                   >

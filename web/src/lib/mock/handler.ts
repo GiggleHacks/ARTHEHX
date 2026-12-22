@@ -2393,6 +2393,11 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         "(demo) I have injected this suggestion as a high-priority intent; the work agent will execute it as soon as possible.",
       mode: "hint",
     };
+  if (path === "/summarize" && m === "POST")
+    return {
+      summary:
+        "- 🔍 This node records a discovery from the exploration.\n- 🖥️ It describes a technical condition found on the target.\n- ✅ Check the raw data below for the exact evidence.",
+    };
   if (path === "/gc") return { removed: 0 };
 
   // ── Tool execution history ──

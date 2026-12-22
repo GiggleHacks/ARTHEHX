@@ -2,6 +2,14 @@
 // promotes each one through POST /api/tasks/{id}/scope.
 import type { TaskEgressGrant, TaskScopeRow } from "@/lib/types";
 
+// Fired after any scope approval so the global alert and the task banner refresh
+// immediately instead of waiting for their next poll.
+export const SCOPE_APPROVAL_CHANGED_EVENT = "artex-scope-approval-changed";
+
+export function notifyScopeApprovalChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SCOPE_APPROVAL_CHANGED_EVENT));
+}
+
 export type ScopeApproval = {
   key: string;
   kind: TaskScopeRow["kind"];

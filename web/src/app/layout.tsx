@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import type { Metadata } from "next";
 
-import { ClickSound } from "@/components/click-sound";
 import { QueryProvider } from "@/components/query-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -52,7 +51,6 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
               {children}
               <Toaster />
               <VersionBadge />
-              <ClickSound />
             </PreferencesStoreProvider>
           </TooltipProvider>
         </QueryProvider>
