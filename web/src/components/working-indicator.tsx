@@ -2,60 +2,114 @@
 
 import * as React from "react";
 
-import { Loader2Icon } from "lucide-react";
-
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { setVisibleInterval } from "@/lib/polling";
-import { cn } from "@/lib/utils";
 
 const POLL_MS = 3000;
+// How long new work shows as connecting.
+const STARTING_MS = 5000;
+
+// Any icon name from HANDOFF.md, and "black" or "silver" computers.
+const ICON = "globe";
+const LOOK = "black";
+
+interface Live {
+  chats: number;
+  tasks: number;
+  workers: number; // workers running tools right now, over all tasks
+  planning: number; // running tasks with no worker out: the model is deciding
+}
+
+const IDLE: Live = { chats: 0, tasks: 0, workers: 0, planning: 0 };
+
+// stateFor says what the little screens show.
+function stateFor(live: Live, starting: boolean) {
+  if (starting) return "connecting";
+  return live.workers > 0 ? "scanning" : "thinking";
+}
 
 // WorkingIndicator watches the two kinds of live work (running conversations and
-// running tasks) and shows an unmistakable animated "Working" pill while either
-// is active. It never claims work when the backend cannot be read.
+// running tasks) and shows a small pixel icon while either is active.
+// It never claims work when the backend cannot be read.
+// Collapsed, it is always the 16px two-screens icon.
 export function WorkingIndicator({ collapsed = false }: { readonly collapsed?: boolean }) {
-  const [counts, setCounts] = React.useState({ chats: 0, tasks: 0 });
+  const [live, setLive] = React.useState(IDLE);
+  const [starting, setStarting] = React.useState(false);
 
   React.useEffect(() => {
-    let live = true;
+    void import("./arthehx-working.js");
+  }, []);
+
+  React.useEffect(() => {
+    let mounted = true;
     async function poll() {
       const [convs, taskResult] = await Promise.all([
         api.conversations().catch(() => []),
         api.tasks().catch(() => ({ tasks: [] as Awaited<ReturnType<typeof api.tasks>>["tasks"], active: "" })),
       ]);
-      if (!live) return;
-      const chats = convs.filter((c) => c.running).length;
-      const tasks = taskResult.tasks.filter((task) => task.status === "running" || (task.in_flight ?? 0) > 0).length;
-      setCounts((prev) => (prev.chats === chats && prev.tasks === tasks ? prev : { chats, tasks }));
+      if (!mounted) return;
+      const running = taskResult.tasks.filter((task) => task.status === "running" || (task.in_flight ?? 0) > 0);
+      const next: Live = {
+        chats: convs.filter((c) => c.running).length,
+        tasks: running.length,
+        workers: running.reduce((sum, task) => sum + (task.in_flight ?? 0), 0),
+        planning: running.filter((task) => !task.in_flight).length,
+      };
+      setLive((prev) =>
+        prev.chats === next.chats &&
+        prev.tasks === next.tasks &&
+        prev.workers === next.workers &&
+        prev.planning === next.planning
+          ? prev
+          : next,
+      );
     }
     void poll();
     const stop = setVisibleInterval(poll, POLL_MS);
     return () => {
-      live = false;
+      mounted = false;
       stop();
     };
   }, []);
 
-  const total = counts.chats + counts.tasks;
-  if (total === 0) return null;
+  const total = live.chats + live.tasks;
+  const busy = total > 0;
 
-  let label = t("Working · {count} task", { count: counts.tasks });
-  if (counts.chats > 0 && counts.tasks > 0) {
-    label = t("Working · {chats} chat, {tasks} task", { chats: counts.chats, tasks: counts.tasks });
-  } else if (counts.chats > 0) {
-    label = t("Working · {count} chat", { count: counts.chats });
+  // Work that has just begun starts out as connecting.
+  React.useEffect(() => {
+    if (!busy) return;
+    setStarting(true);
+    const timer = setTimeout(() => setStarting(false), STARTING_MS);
+    return () => clearTimeout(timer);
+  }, [busy]);
+
+  if (!busy) return null;
+
+  let label = t("Working · {count} task", { count: live.tasks });
+  if (live.chats > 0 && live.tasks > 0) {
+    label = t("Working · {chats} chat, {tasks} task", { chats: live.chats, tasks: live.tasks });
+  } else if (live.chats > 0) {
+    label = t("Working · {count} chat", { count: live.chats });
   }
+
+  const icon = React.createElement("arthehx-working", {
+    icon: collapsed ? "screens" : ICON,
+    look: LOOK,
+    state: stateFor(live, starting),
+    motion: "always",
+    "aria-hidden": true,
+  });
 
   if (collapsed) {
     return (
       <span
         title={label}
-        role="status"
         aria-label={label}
-        className="pointer-events-none absolute -top-1 -right-1 z-20 flex size-3 items-center justify-center rounded-full bg-sky-500 ring-2 ring-sidebar"
+        role="status"
+        className="pointer-events-none absolute -top-2 -right-2.5 z-20 size-4"
       >
-        <span className="size-1.5 animate-ping rounded-full bg-white" />
+        {icon}
       </span>
     );
   }
@@ -65,14 +119,10 @@ export function WorkingIndicator({ collapsed = false }: { readonly collapsed?: b
       title={label}
       aria-label={label}
       role="status"
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5",
-        "font-medium text-[10px] text-sky-700 leading-none dark:text-sky-300",
-      )}
+      className="inline-flex h-5 shrink-0 items-center gap-1 self-center font-mono text-[10px] text-muted-foreground tabular-nums leading-none"
     >
-      <Loader2Icon className="size-3 animate-spin" />
-      <span className="animate-pulse">{t("Working")}</span>
-      <span className="rounded-full bg-sky-500/20 px-1 font-mono tabular-nums">{total}</span>
+      {icon}
+      {total > 1 && total}
     </span>
   );
 }
