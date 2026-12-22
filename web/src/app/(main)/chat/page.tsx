@@ -69,6 +69,7 @@ import { setTitleRunning } from "@/lib/tab-title";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+import { SavedPromptsMenu } from "./_components/saved-prompts";
 import { chatPageReducer, conversationIsPinned, initChatPageState } from "./_state/chat-page.reducer";
 import { chatViewReducer, initChatViewState } from "./_state/chat-view.reducer";
 import { draftChatReducer, initialDraftChatState } from "./_state/draft-chat.reducer";
@@ -145,6 +146,7 @@ function Composer({
   onPickFiles,
   onRemoveAttachment,
   uploading,
+  onPickPrompt,
   allowBtw,
 }: {
   value: string;
@@ -161,6 +163,8 @@ function Composer({
   onPickFiles?: (files: File[]) => void;
   onRemoveAttachment?: (path: string) => void;
   uploading?: boolean;
+  // Saved-prompt picker next to the paperclip: fills the composer with a reusable prompt.
+  onPickPrompt?: (text: string) => void;
   allowBtw?: boolean;
 }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -227,6 +231,7 @@ function Composer({
             </Button>
           </>
         )}
+        {onPickPrompt && <SavedPromptsMenu onPick={onPickPrompt} disabled={disabled} />}
         <MentionTextarea
           className="max-h-40 min-h-10 min-w-0 flex-1 resize-none"
           rows={1}
@@ -483,6 +488,7 @@ function DraftChat({
         leftSlot={agentPicker}
         onPickFiles={pickFiles}
         uploading={uploading}
+        onPickPrompt={(text) => dispatch({ type: "inputChanged", input: text })}
       />
       <LLMProfileRow
         profiles={profiles}
@@ -1008,6 +1014,7 @@ function ChatView({
         onPickFiles={pickFiles}
         onRemoveAttachment={(path) => dispatch({ type: "attachmentRemoved", path })}
         uploading={uploading}
+        onPickPrompt={(text) => dispatch({ type: "composerChanged", patch: { input: text } })}
       />
       <LLMProfileRow
         profiles={profiles}

@@ -29,7 +29,7 @@ import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { formatBytes, formatShortDateTime } from "@/lib/format";
-import type { WorkspaceEntry, WorkspaceFile } from "@/lib/types";
+import type { WorkspaceEntry, WorkspaceFile, WorkspaceStorage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -71,6 +71,24 @@ export default function WorkspacePage() {
   const { editor: edit, mkdir } = state;
   const uploadRef = React.useRef<HTMLInputElement>(null);
   const pendingRead = React.useRef<AbortController | null>(null);
+  const [storage, setStorage] = React.useState<WorkspaceStorage | null>(null);
+  const [storageError, setStorageError] = React.useState("");
+  const [storageLoading, setStorageLoading] = React.useState(true);
+  const [purgingTraffic, setPurgingTraffic] = React.useState(false);
+
+  const loadStorage = React.useCallback(() => {
+    setStorageLoading(true);
+    setStorageError("");
+    api
+      .workspaceStorage()
+      .then(setStorage)
+      .catch((err) => setStorageError((err as Error).message))
+      .finally(() => setStorageLoading(false));
+  }, []);
+
+  React.useEffect(() => {
+    loadStorage();
+  }, [loadStorage]);
 
   React.useEffect(() => {
     dispatch({ type: "pathChanged", path });
@@ -201,11 +219,154 @@ export default function WorkspacePage() {
       .catch((err) => toast.error(t("Create failed: {error}", { error: (err as Error).message })));
   };
 
+  const purgeTraffic = () => {
+    if (purgingTraffic) return;
+    if (
+      !window.confirm(
+        t(
+          "Clear all recorded traffic data? This deletes captured traffic records and compacts the index to free disk space. Evidence already bound to findings is kept.",
+        ),
+      )
+    ) {
+      return;
+    }
+    setPurgingTraffic(true);
+    api
+      .trafficDeleteAll()
+      .then((r) => {
+        toast.success(
+          r.reclaimed > 0
+            ? t("Cleared {count} traffic records, freeing {size}", {
+                count: r.deleted,
+                size: formatBytes(r.reclaimed),
+              })
+            : t("Cleared {count} traffic records", { count: r.deleted }),
+        );
+        loadStorage();
+        refresh();
+      })
+      .catch((err) => toast.error(t("Cleanup failed: {error}", { error: (err as Error).message })))
+      .finally(() => setPurgingTraffic(false));
+  };
+
+  const storageLabel = (name: string) => {
+    const labels: Record<string, string> = {
+      traffic: t("Traffic capture"),
+      tasks: t("Task workspaces"),
+      transcripts: t("Transcripts"),
+      evidence: t("Evidence"),
+      archives: t("Task archives"),
+      spill: t("Command output spill"),
+      "egress-audit": t("Egress audit"),
+      sessions: t("Browser sessions"),
+    };
+    return labels[name] ?? name;
+  };
+  const storageEntries = (storage?.entries ?? []).filter((e) => e.bytes > 0).slice(0, 8);
+  const diskUsed = storage ? Math.max(0, storage.disk_total_bytes - storage.disk_free_bytes) : 0;
+  const diskUsedPercent = storage && storage.disk_total_bytes > 0 ? (diskUsed / storage.disk_total_bytes) * 100 : 0;
+  const trafficIsLarge = (storage?.traffic_bytes ?? 0) >= 1024 * 1024 * 1024;
+
   const view = edit && sheetView(edit.file);
   const syncStatus = edit?.dirty ? t("Unsaved changes") : t("In sync");
 
   return (
     <div className="flex flex-col gap-4">
+      <Card>
+        <CardContent className="grid gap-3 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <HardDriveIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+              <div>
+                <div className="text-sm font-medium">{t("Storage usage")}</div>
+                {storage ? (
+                  <div className="text-muted-foreground text-xs">
+                    {t("ARTEX data uses {used}", { used: formatBytes(storage.data_bytes) })}
+                    {storage.disk_total_bytes > 0 &&
+                      ` · ${t("Disk: {used} used of {total} ({free} free)", {
+                        used: formatBytes(diskUsed),
+                        total: formatBytes(storage.disk_total_bytes),
+                        free: formatBytes(storage.disk_free_bytes),
+                      })}`}
+                  </div>
+                ) : storageLoading ? (
+                  <div className="text-muted-foreground text-xs">{t("Measuring storage…")}</div>
+                ) : (
+                  <div className="text-destructive text-xs">
+                    {t("Could not measure storage: {error}", { error: storageError })}
+                  </div>
+                )}
+              </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={loadStorage} disabled={storageLoading}>
+              <RefreshCwIcon className={cn("size-3.5", storageLoading && "animate-spin")} /> {t("Refresh")}
+            </Button>
+          </div>
+
+          {storage && storage.disk_total_bytes > 0 && (
+            <div
+              className="bg-muted h-2 w-full overflow-hidden rounded-full"
+              title={t("Disk used: {percent}%", { percent: diskUsedPercent.toFixed(1) })}
+            >
+              <div
+                className={cn("h-full rounded-full", diskUsedPercent > 90 ? "bg-destructive" : "bg-primary")}
+                style={{ width: `${Math.min(100, Math.max(0, diskUsedPercent))}%` }}
+              />
+            </div>
+          )}
+
+          {storage && storageEntries.length > 0 && (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {storageEntries.map((e) => (
+                <div
+                  key={e.name}
+                  className={cn(
+                    "flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs",
+                    e.name === "traffic" && trafficIsLarge && "border-amber-500/40 bg-amber-500/5",
+                  )}
+                >
+                  <span className="min-w-0 truncate">{storageLabel(e.name)}</span>
+                  <span className="shrink-0 font-mono text-muted-foreground">{formatBytes(e.bytes)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {storage && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+              <p
+                className={cn(
+                  "max-w-2xl text-xs",
+                  trafficIsLarge ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
+                )}
+              >
+                {trafficIsLarge
+                  ? t(
+                      "Traffic capture is using {size}. Clear it to reclaim disk space; evidence already bound to findings is kept.",
+                      { size: formatBytes(storage.traffic_bytes) },
+                    )
+                  : t(
+                      "Captured traffic is usually the largest consumer. Clearing it deletes the recorded exchanges and compacts the index to free disk space; evidence bound to findings is kept.",
+                    )}
+              </p>
+              <Button
+                size="sm"
+                variant={trafficIsLarge ? "destructive" : "outline"}
+                onClick={purgeTraffic}
+                disabled={purgingTraffic || storage.traffic_bytes <= 0}
+              >
+                <Trash2Icon className={cn("size-3.5", purgingTraffic && "animate-pulse")} />
+                {purgingTraffic
+                  ? t("Clearing…")
+                  : storage.traffic_bytes > 0
+                    ? t("Clear traffic data ({size})", { size: formatBytes(storage.traffic_bytes) })
+                    : t("No traffic data to clear")}
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Header: breadcrumb + actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1 text-sm">

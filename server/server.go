@@ -247,8 +247,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{},
 		taskAgents:     map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
-		convHubs:       map[int64]*convHub{},
-		modelCaps:      map[string]modelCatalog{},
+		convHubs:   map[int64]*convHub{},
+		modelCaps:  map[string]modelCatalog{},
 		loginLimit: newLoginLimiter(time.Now), pwdLimit: newLoginLimiter(time.Now)}
 	if m != nil && m.stagnation != nil {
 		m.stagnation.setUnreachableHandler(func(ev traffic.TargetHealthEvent) {
@@ -988,6 +988,7 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "GET /api/tasks/{id}/intent-assets", perm.Authenticated, s.taskIntentAssets)
 
 	// workspace file manager (over workDir)
+	s.handle(mux, "GET /api/workspace/storage", perm.Authenticated, s.wsStorage)
 	s.handle(mux, "GET /api/workspace/list", perm.Authenticated, s.wsList)
 	s.handle(mux, "GET /api/workspace/read", perm.Authenticated, s.wsRead)
 	s.handle(mux, "POST /api/workspace/write", perm.Authenticated, s.wsWrite)
@@ -1129,6 +1130,8 @@ func (s *Server) apiRoutes() *apiMux {
 	s.handle(mux, "DELETE /api/tasks/{id}", perm.Authenticated, s.pgDeleteTask)
 	// Agents
 	// conversations (chat page)
+	s.handle(mux, "GET /api/chat/prompts", perm.Authenticated, s.getChatPrompts)
+	s.handle(mux, "PUT /api/chat/prompts", perm.Authenticated, s.putChatPrompts)
 	s.handle(mux, "GET /api/conversations", perm.Authenticated, s.pgListConversations)
 	s.handle(mux, "POST /api/conversations", perm.Authenticated, s.pgCreateConversation)
 	s.handle(mux, "POST /api/conversations/delete/batch", perm.Authenticated, s.pgDeleteConversationsBatch)

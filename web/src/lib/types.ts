@@ -412,6 +412,26 @@ export interface WorkspaceFile {
   too_large?: boolean;
   content?: string;
 }
+export interface WorkspaceStorageEntry {
+  name: string;
+  bytes: number;
+}
+export interface WorkspaceStorage {
+  data_bytes: number;
+  traffic_bytes: number;
+  disk_total_bytes: number;
+  disk_free_bytes: number;
+  entries: WorkspaceStorageEntry[];
+  updated_at: string;
+}
+export interface ChatPromptSlot {
+  name: string;
+  text: string;
+}
+export interface ChatPromptsResponse {
+  default_prompt: ChatPromptSlot;
+  custom: ChatPromptSlot[];
+}
 
 // One row of a task's test scope (coverage denominator; coverage scope, not enforced).
 export interface TaskScopeRow {

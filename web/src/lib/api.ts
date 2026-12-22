@@ -698,6 +698,7 @@ export const api = {
   taskAssetRefs: (id: string, assetId: number) => get<CoverageAssetRefs>(`/tasks/${id}/asset-refs?asset_id=${assetId}`),
 
   // ---- workspace file manager (workDir) ----
+  workspaceStorage: () => get<import("@/lib/types").WorkspaceStorage>("/workspace/storage"),
   workspaceList: (path = "", signal?: AbortSignal) =>
     http<WorkspaceListing>(`/workspace/list?path=${encodeURIComponent(path)}`, { signal }),
   workspaceRead: (path: string, signal?: AbortSignal) =>
@@ -1505,6 +1506,9 @@ export const api = {
   deleteAgent: (key: string) => del<{ deleted: string }>(`/agents/${key}`),
 
   // ---- conversations (chat page) ----
+  chatPrompts: () => get<import("@/lib/types").ChatPromptsResponse>("/chat/prompts"),
+  saveChatPrompts: (custom: import("@/lib/types").ChatPromptSlot[]) =>
+    put<import("@/lib/types").ChatPromptsResponse>("/chat/prompts", { custom }),
   conversations: () => get<{ conversations: Conversation[] }>("/conversations").then((r) => arr(r.conversations)),
   createConversation: (agent_key: string, title = "", llm_profile_id?: number | null) =>
     post<Conversation>("/conversations", { agent_key, title, llm_profile_id: llm_profile_id ?? null }),

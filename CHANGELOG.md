@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- **Workspace storage indicator and one-click traffic cleanup.** The Workspace page now shows a Storage usage card: total ARTEX data size, disk used/free, and a size breakdown by top-level data directory (traffic capture, task workspaces, transcripts, evidence, archives, spill, egress audit, browser sessions). Traffic capture is highlighted when it grows large, and a Clear traffic data button purges the captured traffic index and compacts it in one action (evidence already bound to findings is kept). Backed by `GET /api/workspace/storage`.
+- **Saved prompts in Chat.** A bookmark button next to the paperclip opens a prompt library. The built-in **Hack** prompt fills the prompt text with the out-of-the-box task-brief text, and two custom slots can be created, edited, cleared and saved server-side (shared across browsers and phones) via `GET/PUT /api/chat/prompts`. Clicking any saved prompt fills the chat composer immediately.
+
 ### Changed
 
 - **Semantic version on display.** The panel version is now `v1.2.0` (from the `v1.2.0` tag / `ARTEX_VERSION`) instead of the commit hash. With a numeric version the visible labels show only the version (`v1.2.0`); the short commit remains in the hover tooltip for debugging.
