@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- **Semantic version on display.** The panel version is now `v1.2.0` (from the `v1.2.0` tag / `ARTEX_VERSION`) instead of the commit hash. With a numeric version the visible labels show only the version (`v1.2.0`); the short commit remains in the hover tooltip for debugging.
+
 ### Fixed
 
 - **Deleting a task no longer hangs the whole request on a huge traffic index.** Task deletion used to remove the task's captured traffic from the SQLite index inside the `DeleteTask` PostgreSQL transaction. On a task with tens of gigabytes of traffic that single SQLite transaction could run for many minutes, holding the task row lock, the traffic write lock and the HTTP request open — so the task looked like it was "going to be deleted" forever. The HTTP delete path now captures the task's exclusive hosts while the PostgreSQL transaction still locks the task, deletes the task row immediately, and runs the traffic index cleanup in the background; the response carries `traffic_cleanup_queued` so the console says cleanup continues in the background. The synchronous path (and its rollback guarantees) remains for direct callers.

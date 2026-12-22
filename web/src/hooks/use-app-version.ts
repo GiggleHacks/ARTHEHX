@@ -39,11 +39,13 @@ export function useAppVersion() {
   // frontend's own version: the operator always sees a number, never a blank.
   const version = server?.version && server.version !== "dev" ? server.version : APP_CONFIG.version;
   const commitShort = (server?.commit ?? "").slice(0, 7);
+  const semantic = /^v?\d+\.\d+/.test(version);
   return {
     version,
-    label: /^v?\d+\.\d+/.test(version) ? `v${version.replace(/^v(?=\d)/, "")}` : version,
-    // The source revision matters most on a build whose version is not a number.
-    revision: commitShort && commitShort !== version ? commitShort : "",
+    label: semantic ? `v${version.replace(/^v(?=\d)/, "")}` : version,
+    // A semantic version (v1.2.0) is the visible identity; the commit stays in the tooltip.
+    // On an untagged/dev build the short revision is all that identifies the source.
+    revision: !semantic && commitShort && commitShort !== version ? commitShort : "",
     title: [
       version,
       server?.version === "dev" ? "dev build" : "",
