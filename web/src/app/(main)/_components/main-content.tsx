@@ -95,10 +95,10 @@ export function MainContent({ children }: { children: ReactNode }) {
     return (
       <>
         {isolationBanner}
+        <ApprovalAlert />
         <TargetGatePostureBanner />
         {updateBanner}
         {children}
-        <ApprovalAlert />
         <SevereFindingAlert />
       </>
     );
@@ -107,6 +107,7 @@ export function MainContent({ children }: { children: ReactNode }) {
   return (
     <>
       {isolationBanner}
+      <ApprovalAlert />
       <TargetGatePostureBanner />
       {updateBanner}
       <header
@@ -138,7 +139,6 @@ export function MainContent({ children }: { children: ReactNode }) {
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
         {children}
       </div>
-      <ApprovalAlert />
       <SevereFindingAlert />
     </>
   );

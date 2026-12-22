@@ -2575,6 +2575,26 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { ok: true, enabled: b.enabled ?? true };
   if (path === "/intercept/pending" && m === "GET")
     return { pending: mockInterceptHistory.filter((r) => r.status === "pending") };
+  if (path === "/intercept/pending/batch-decide" && m === "POST") {
+    const ids = Array.isArray(b.ids) ? b.ids.filter((id): id is number => typeof id === "number") : [];
+    const decision = b.decision === "allowed" || b.decision === "denied" ? b.decision : null;
+    if (ids.length === 0 || ids.length > 100 || !decision) throw new Error("invalid batch approval request");
+    const results = ids.map((id) => {
+      const row = mockInterceptHistory.find((r) => r.id === id);
+      if (row?.status !== "pending") return { id, ok: false, error: "approval already processed or not found" };
+      row.status = decision;
+      row.decided_at = new Date().toISOString();
+      const detail = mockInterceptDetails[id];
+      if (detail) {
+        detail.effective_action = decision === "allowed" ? "allow" : "deny";
+        detail.decision_reason = decision === "allowed" ? "Manually allowed" : "Manually denied";
+        detail.execution_status = decision === "allowed" ? "unknown" : "not_executed";
+        detail.output = decision === "allowed" ? "Demo mode did not execute the tool." : "";
+      }
+      return { id, ok: true };
+    });
+    return { decided: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
+  }
   if (seg[0] === "intercept" && seg[1] === "pending" && seg[3] === "decide") {
     const id = Number(seg[2]);
     const row = mockInterceptHistory.find((r) => r.id === id) ?? mockInterceptPending.find((r) => r.id === id);

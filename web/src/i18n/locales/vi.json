@@ -3213,5 +3213,7 @@
   "Captured traffic is usually the largest consumer. Clearing it deletes the recorded exchanges and compacts the index to free disk space; evidence bound to findings is kept.": "Captured traffic is usually the largest consumer. Clearing it deletes the recorded exchanges and compacts the index to free disk space; evidence bound to findings is kept.",
   "Clearing…": "Clearing…",
   "Clear traffic data ({size})": "Clear traffic data ({size})",
-  "No traffic data to clear": "No traffic data to clear"
+  "No traffic data to clear": "No traffic data to clear",
+  "Turn on target gate": "Turn on target gate",
+  "Turn off Turbo": "Turn off Turbo"
 }

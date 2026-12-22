@@ -4,7 +4,7 @@ import * as React from "react";
 
 import Link from "next/link";
 
-import { CheckIcon, ChevronDownIcon, ShieldAlertIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, Loader2Icon, ShieldAlertIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -50,18 +50,20 @@ function scopeLabel(task: PendingScopeTask): string {
   return sample || t("Task #{id}", { id: task.task_id });
 }
 
-/** ApprovalAlert is the queue an agent blocks on, on every page: one click approves
- *  here, and the mode switch stops the asks arriving at all. */
+/** ApprovalAlert is the top-of-page approval banner: it surfaces every pending
+ *  tool approval and scope approval on every page, with one-click Approve all. */
 export function ApprovalAlert() {
   const [pending, setPending] = React.useState<InterceptPending[]>([]);
   const [scopes, setScopes] = React.useState<PendingScopeTask[]>([]);
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(true);
   const [dismissed, setDismissed] = React.useState("");
   const [busy, setBusy] = React.useState<Set<number>>(new Set());
   const [scopeBusy, setScopeBusy] = React.useState<Set<number>>(new Set());
+  const [approvingAll, setApprovingAll] = React.useState(false);
   const [auto, setAuto] = React.useState(false);
   const [autoBusy, setAutoBusy] = React.useState(false);
   const loaded = React.useRef(false);
+  const previousScopeCounts = React.useRef<Map<number, number>>(new Map());
 
   const dismiss = React.useCallback((sig: string) => {
     setDismissed(sig);
@@ -81,15 +83,29 @@ export function ApprovalAlert() {
     // page open is not news).
     const fresh = list.filter((p) => !ANNOUNCED.has(p.id));
     for (const p of list) ANNOUNCED.add(p.id);
-    if (loaded.current && fresh.length > 0) {
+    const previousCounts = previousScopeCounts.current;
+    const nextCounts = new Map<number, number>();
+    for (const s of scope) nextCounts.set(s.task_id, s.count);
+    const freshScope = loaded.current ? scope.filter((s) => s.count > (previousCounts.get(s.task_id) ?? 0)) : [];
+    previousScopeCounts.current = nextCounts;
+    const hasFresh = fresh.length > 0 || freshScope.length > 0;
+    if (loaded.current && hasFresh) {
       playEvent("start");
-      const first = fresh[0];
-      toast.warning(
-        fresh.length === 1
-          ? t("{tool} in {agent} needs approval", { tool: first.tool_name, agent: first.agent_name })
-          : t("{count} tool calls need approval", { count: fresh.length }),
-        { id: "approval-arrived", description: t("Approve them from the alert, on any page.") },
-      );
+      if (fresh.length > 0) {
+        const first = fresh[0];
+        toast.warning(
+          fresh.length === 1
+            ? t("{tool} in {agent} needs approval", { tool: first.tool_name, agent: first.agent_name })
+            : t("{count} tool calls need approval", { count: fresh.length }),
+          { id: "approval-arrived", description: t("Approve them from the alert, on any page.") },
+        );
+      } else {
+        const first = freshScope[0];
+        toast.warning(t("Scope approval needed"), {
+          id: "scope-approval-arrived",
+          description: scopeLabel(first),
+        });
+      }
     }
     loaded.current = true;
     setPending(list);
@@ -98,7 +114,7 @@ export function ApprovalAlert() {
     // A dismissed alert stays closed for the exact same queue; a genuinely new
     // request brings it back open. Never force it open on every poll: clicking
     // the header must be able to collapse it.
-    if (fresh.length > 0) {
+    if (hasFresh) {
       try {
         sessionStorage.removeItem(DISMISSED_KEY);
       } catch {
@@ -128,6 +144,7 @@ export function ApprovalAlert() {
   }, []);
 
   const total = pending.length;
+  const scopeEntries = scopes.reduce((n, s) => n + s.count, 0);
   const signature = scopeSignature(pending, scopes);
   // Dismissal applies to the queue snapshot the operator closed; a new snapshot
   // (another approval arrived, or scope count changed) shows the alert again.
@@ -170,15 +187,46 @@ export function ApprovalAlert() {
   }
 
   async function approveAll() {
-    if (pending.length === 0) return;
-    const ids = pending.slice(0, 100).map((p) => p.id);
+    if (approvingAll || (pending.length === 0 && scopes.length === 0)) return;
+    setApprovingAll(true);
+    let approved = 0;
+    let firstError = "";
+    let failed = 0;
     try {
-      const r = await api.interceptBatchDecide(ids, "allowed");
-      toast.success(t("Approved {count}", { count: r.decided }));
+      if (pending.length > 0) {
+        const ids = pending.slice(0, 100).map((p) => p.id);
+        try {
+          const r = await api.interceptBatchDecide(ids, "allowed");
+          approved += typeof r.decided === "number" ? r.decided : ids.length;
+        } catch (e) {
+          failed++;
+          firstError ||= (e as Error).message;
+        }
+      }
+      for (const s of scopes) {
+        try {
+          const r = await api.approvePendingScope(String(s.task_id));
+          approved += r.approved;
+          if (r.failed?.length) {
+            failed++;
+            firstError ||= r.failed.join(", ");
+          }
+          // The operator acted on this row; keep it cleared even if a poll still
+          // returns a snapshot taken before the approval committed.
+          setScopes((list) => list.filter((x) => x.task_id !== s.task_id));
+        } catch (e) {
+          failed++;
+          firstError ||= (e as Error).message;
+        }
+      }
+      if (approved > 0) toast.success(t("Approved {count}", { count: approved }));
+      if (failed > 0) {
+        playEvent("error");
+        toast.error(t("Approve all failed: {error}", { error: firstError || String(failed) }));
+      }
       await load();
-    } catch (e) {
-      playEvent("error");
-      toast.error(t("Approve all failed: {error}", { error: (e as Error).message }));
+    } finally {
+      setApprovingAll(false);
     }
   }
 
@@ -245,36 +293,57 @@ export function ApprovalAlert() {
   if (dismissedNow || (total === 0 && scopes.length === 0)) return null;
 
   return (
-    <div className="pointer-events-none fixed top-14 right-3 z-50 flex w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2">
-      <div className="pointer-events-auto overflow-hidden rounded-lg border border-amber-500/40 bg-card shadow-lg">
-        <div className="flex w-full items-center gap-2 bg-amber-500/10 pr-1 font-medium text-amber-800 text-xs dark:text-amber-200">
-          <button
-            type="button"
-            onClick={() => setOpen((o) => !o)}
-            aria-expanded={open}
-            className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left"
-          >
-            <ShieldAlertIcon className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">
-              {total > 0 ? t("{count} approval(s) waiting", { count: total }) : t("Scope approval needed")}
-            </span>
-            {scopes.length > 0 && total === 0 && (
-              <span className="max-w-36 truncate opacity-80">{scopeLabel(scopes[0])}</span>
-            )}
-            <ChevronDownIcon className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} />
-          </button>
-          <button
-            type="button"
-            aria-label={t("Dismiss")}
-            title={t("Dismiss until something new needs approval")}
-            className="rounded p-1 hover:bg-amber-500/20"
-            onClick={() => dismiss(signature)}
-          >
-            <XIcon className="size-3.5" />
-          </button>
-        </div>
-        {open && (
-          <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto p-2">
+    <div
+      role="alert"
+      className="shrink-0 border-amber-500/40 border-b bg-amber-500/10 text-amber-900 text-xs dark:text-amber-200"
+    >
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 py-1.5">
+        <ShieldAlertIcon className="size-3.5 shrink-0" />
+        {total > 0 && (
+          <span className={cn(scopes.length === 0 && "font-semibold")}>
+            {t("{count} approval(s) waiting", { count: total })}
+          </span>
+        )}
+        {total > 0 && scopes.length > 0 && <span className="opacity-60">·</span>}
+        {scopes.length > 0 && (
+          <span className={cn(total === 0 && "font-semibold")}>
+            {t("Scope approval needed")} ({scopeEntries})
+          </span>
+        )}
+        {scopes.length > 0 && total === 0 && (
+          <span className="max-w-48 truncate opacity-80">{scopeLabel(scopes[0])}</span>
+        )}
+        <Button size="xs" onClick={() => void approveAll()} disabled={approvingAll}>
+          {approvingAll ? (
+            <Loader2Icon data-icon="inline-start" className="animate-spin" />
+          ) : (
+            <CheckIcon data-icon="inline-start" />
+          )}
+          {t("Approve all")}
+        </Button>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-label={open ? t("Collapse approval details") : t("Expand approval details")}
+          title={open ? t("Collapse approval details") : t("Expand approval details")}
+          className="rounded p-0.5 hover:bg-amber-500/20"
+        >
+          <ChevronDownIcon className={cn("size-4 transition-transform", open && "rotate-180")} />
+        </button>
+        <button
+          type="button"
+          onClick={() => dismiss(signature)}
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-amber-500/20"
+          title={t("Dismiss until something new needs approval")}
+        >
+          <XIcon className="size-3.5" />
+          {t("Dismiss")}
+        </button>
+      </div>
+      {open && (
+        <div className="flex max-h-64 flex-col gap-2 overflow-y-auto border-t border-amber-500/30 px-4 py-2">
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
             {pending.map((p) => (
               <div key={p.id} className={cn("rounded-md border px-2 py-1.5 text-xs", riskTone(p.risk?.level))}>
                 <div className="flex items-center gap-1.5">
@@ -336,11 +405,6 @@ export function ApprovalAlert() {
                 </div>
               </div>
             ))}
-            {total > 1 && (
-              <Button size="sm" variant="outline" onClick={() => void approveAll()}>
-                {t("Approve all {count}", { count: total })}
-              </Button>
-            )}
             <label
               htmlFor="approval-auto"
               className="flex items-center gap-2 border-t pt-2 text-[11px] text-muted-foreground"
@@ -355,8 +419,8 @@ export function ApprovalAlert() {
               {t("Approve everything from now on")}
             </label>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
