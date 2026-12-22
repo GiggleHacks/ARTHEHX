@@ -53,7 +53,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <Link prefetch={false} href="/function/tasks" className="w-auto min-w-0 items-center">
                   {/* Collapsed to icons, the wordmark keeps only its initial. */}
                   <span className="relative hidden font-semibold text-base group-data-[collapsible=icon]:block">A</span>
-                  <span className="flex w-[200px] min-w-0 flex-col items-center gap-0.5 group-data-[collapsible=icon]:hidden">
+                  <span className="flex w-[100px] min-w-0 flex-col items-center gap-0.5 group-data-[collapsible=icon]:hidden">
                     <ArtHEHxLogo variant={4} alwaysAnimate className="w-full" />
                     <span className="flex min-w-0 items-center justify-center gap-1.5 leading-tight">
                       {/* The running version sits under the brand at all times:
@@ -73,7 +73,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               {iconsOnly ? (
                 <WorkingIndicator collapsed />
               ) : (
-                <span className="mt-3 flex shrink-0 self-start">
+                <span className="flex shrink-0 self-center">
                   <WorkingIndicator />
                 </span>
               )}

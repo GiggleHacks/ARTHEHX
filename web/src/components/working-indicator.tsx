@@ -12,9 +12,20 @@ const POLL_MS = 3000;
 // How long new work shows as connecting.
 const STARTING_MS = 5000;
 
-// Any icon name from HANDOFF.md, and "black" or "silver" computers.
-const ICON = "globe";
 const LOOK = "black";
+
+// Each kind of live work gets the icon and movement that say what it is doing:
+// a modem lights up while the first poll settles, a line globe sweeps while
+// workers run tools, the classic globe turns while a task is planning, and a
+// terminal types while a chat is thinking.
+const PRESENTATION = {
+  connecting: { icon: "modem", state: "connecting" },
+  scanning: { icon: "wireglobe", state: "scanning" },
+  planning: { icon: "globe", state: "thinking" },
+  chatting: { icon: "terminal", state: "thinking" },
+} as const;
+
+type WorkMode = keyof typeof PRESENTATION;
 
 interface Live {
   chats: number;
@@ -26,10 +37,12 @@ interface Live {
 
 const IDLE: Live = { chats: 0, tasks: 0, workers: 0, planning: 0, href: "/function/tasks" };
 
-// stateFor says what the little screens show.
-function stateFor(live: Live, starting: boolean) {
+// modeFor says which kind of work is happening right now.
+function modeFor(live: Live, starting: boolean): WorkMode {
   if (starting) return "connecting";
-  return live.workers > 0 ? "scanning" : "thinking";
+  if (live.workers > 0) return "scanning";
+  if (live.tasks > 0) return "planning";
+  return "chatting";
 }
 
 // WorkingIndicator watches the two kinds of live work (running conversations and
@@ -101,7 +114,8 @@ export function WorkingIndicator({ collapsed = false }: { readonly collapsed?: b
 
   if (!busy) return null;
 
-  const state = stateFor(live, starting);
+  const mode = modeFor(live, starting);
+  const state = PRESENTATION[mode].state;
   let stateLabel = t("Thinking");
   if (state === "connecting") stateLabel = t("Connecting");
   else if (state === "scanning") stateLabel = t("Scanning");
@@ -116,10 +130,11 @@ export function WorkingIndicator({ collapsed = false }: { readonly collapsed?: b
   const title = `${label} · ${t("Click to view")}`;
 
   const icon = React.createElement("arthehx-working", {
-    icon: collapsed ? "screens" : ICON,
+    icon: collapsed ? "screens" : PRESENTATION[mode].icon,
     look: LOOK,
     state,
     motion: "always",
+    scale: collapsed ? 1 : 2,
     "aria-hidden": true,
   });
 
@@ -141,9 +156,9 @@ export function WorkingIndicator({ collapsed = false }: { readonly collapsed?: b
       href={live.href}
       title={title}
       aria-label={title}
-      className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 self-center font-mono text-[10px] text-muted-foreground tabular-nums leading-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+      className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1 self-center font-mono text-[10px] text-muted-foreground tabular-nums leading-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
     >
-      {icon}
+      <span className="inline-flex h-10 w-[54px] shrink-0 items-center justify-center">{icon}</span>
       {total > 1 && total}
     </Link>
   );
