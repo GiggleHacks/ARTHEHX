@@ -14,8 +14,8 @@ import { setTitleSevere } from "@/lib/tab-title";
 
 const POLL_MS = 8000;
 
-/** SevereFindingAlert rings the alert tone when a high or critical finding lands,
- *  wherever the operator happens to be, and links to it. */
+/** SevereFindingAlert rings the alert tone once when a new finding lands,
+ *  wherever the operator happens to be, and toasts/links high and critical ones. */
 export function SevereFindingAlert() {
   const cursor = React.useRef<number | null>(null);
   const announced = React.useRef<Set<number>>(new Set());
@@ -37,13 +37,15 @@ export function SevereFindingAlert() {
         if (fresh.length === 0) return;
         for (const f of fresh) announced.current.add(f.id);
         cursor.current = rows[rows.length - 1].id;
-        const worst = fresh.find((f) => f.severity === "critical") ?? fresh[0];
+        const severe = fresh.filter((f) => f.severity === "critical" || f.severity === "high");
+        const worst = severe.find((f) => f.severity === "critical") ?? severe[0];
         playEvent("finding");
-        setTitleSevere(fresh.length);
+        if (!worst) return;
+        setTitleSevere(severe.length);
         toast[worst.severity === "critical" ? "error" : "warning"](
-          fresh.length === 1
+          severe.length === 1
             ? t("{severity} finding: {name}", { severity: worst.severity, name: worst.name })
-            : t("{count} new high/critical findings", { count: fresh.length }),
+            : t("{count} new high/critical findings", { count: severe.length }),
           {
             id: `severe-${worst.id}`,
             duration: 15000,

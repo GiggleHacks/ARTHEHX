@@ -1304,7 +1304,7 @@ export interface PendingScopeTask {
   samples: string[];
 }
 
-/** A high/critical finding reported after a cursor (GET /api/exploration/findings/watch). */
+/** A finding reported after a cursor (GET /api/exploration/findings/watch). */
 export interface NewSevereFinding {
   id: number;
   task_id: number;

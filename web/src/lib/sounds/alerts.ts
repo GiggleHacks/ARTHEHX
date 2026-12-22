@@ -1,13 +1,18 @@
 // Sound cues for what happens in the console. The main cues are the BondBot
-// audio assets (public/sounds/*.m4a) so they stay recognisable and distinct.
+// audio assets (public/sounds/*) so they stay recognisable and distinct.
 // Every event has a human label shown in Studio and the preferences popover.
-export type AlertSound = "attention" | "breach" | "blip" | "klaxon" | "droplet" | "off";
+export type AlertSound = "password" | "attention" | "breach" | "blip" | "klaxon" | "droplet" | "off";
 
 export const ALERT_SOUNDS: { id: AlertSound; label: string; hint: string }[] = [
   {
+    id: "password",
+    label: "Password found",
+    hint: "Short deep ominous hit - default when a vulnerability is found",
+  },
+  {
     id: "attention",
     label: "Attention chime",
-    hint: "Rising chime (BondBot attention sound) - default for a vulnerability found",
+    hint: "Rising chime (BondBot attention sound)",
   },
   { id: "breach", label: "Breach", hint: "Falling two-tone alarm" },
   { id: "blip", label: "Blip", hint: "Single high tick" },
@@ -22,8 +27,8 @@ export const SOUND_EVENTS: { id: SoundEvent; label: string; hint: string; sound:
   {
     id: "finding",
     label: "Vulnerability found",
-    hint: "A new high or critical finding lands (uses the vulnerability alert tone you picked)",
-    sound: "attention",
+    hint: "A new finding lands (uses the vulnerability alert tone you picked)",
+    sound: "password",
   },
   {
     id: "start",
@@ -39,8 +44,71 @@ const FILE_SOUNDS: Partial<Record<AlertSound, string>> = {
   attention: "/sounds/finding.m4a",
 };
 
+// The password-found cue is the finished WAV asset, played at its own level.
+// It is decoded once when the app starts, then replayed from that same element.
+const PASSWORD_FOUND_FILE = "/sounds/password-found.wav";
 const STORAGE_KEY = "artex-alert-sound";
-const DEFAULT_SOUND: AlertSound = "attention";
+const DEFAULT_SOUND: AlertSound = "password";
+
+function logSoundFailure(message: string, error?: unknown) {
+  // Keep the logger off the `console.*` call shape so production builds keep
+  // the message instead of stripping it with the other console calls.
+  const logger = typeof globalThis !== "undefined" ? globalThis.console : undefined;
+  if (!logger || typeof logger.warn !== "function") return;
+  if (error === undefined) logger.warn(`[sounds] ${message}`);
+  else logger.warn(`[sounds] ${message}`, error);
+}
+
+let passwordSound: HTMLAudioElement | null = null;
+let passwordSoundFailed = false;
+
+function loadPasswordSound(): HTMLAudioElement | null {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return null;
+  if (passwordSound) return passwordSound;
+  if (passwordSoundFailed) return null;
+  try {
+    const el = new Audio(PASSWORD_FOUND_FILE);
+    el.preload = "auto";
+    el.volume = 1;
+    el.addEventListener("error", () => {
+      passwordSoundFailed = true;
+      logSoundFailure(`could not load ${PASSWORD_FOUND_FILE}`);
+    });
+    el.load();
+    passwordSound = el;
+    return el;
+  } catch (error) {
+    passwordSoundFailed = true;
+    logSoundFailure(`could not load ${PASSWORD_FOUND_FILE}`, error);
+    return null;
+  }
+}
+
+function playPasswordSound() {
+  const el = loadPasswordSound();
+  if (!el) {
+    logSoundFailure(`could not play ${PASSWORD_FOUND_FILE}`);
+    return;
+  }
+  try {
+    el.pause();
+    try {
+      el.currentTime = 0;
+    } catch {
+      // Metadata may not be ready yet; play() starts from the beginning then.
+    }
+    el.volume = 1;
+    const started = el.play();
+    if (started && typeof started.catch === "function") {
+      started.catch((error: unknown) => logSoundFailure(`could not play ${PASSWORD_FOUND_FILE}`, error));
+    }
+  } catch (error) {
+    logSoundFailure(`could not play ${PASSWORD_FOUND_FILE}`, error);
+  }
+}
+
+// Load once at module startup (the main layout imports this module on every page).
+if (typeof window !== "undefined") loadPasswordSound();
 
 export function storedAlertSound(): AlertSound {
   const raw = typeof localStorage === "undefined" ? "" : localStorage.getItem(STORAGE_KEY);
@@ -89,19 +157,26 @@ function tone(
 }
 
 function playFile(url: string, volume: number) {
-  if (typeof Audio === "undefined") return;
+  if (typeof Audio === "undefined") {
+    logSoundFailure(`could not play ${url}: Audio API unavailable`);
+    return;
+  }
   try {
     const el = new Audio(url);
     el.volume = volume;
-    el.play().catch(() => undefined);
-  } catch {
-    // Autoplay blocked before a user gesture: the next interaction unlocks it.
+    el.play().catch((error: unknown) => logSoundFailure(`could not play ${url}`, error));
+  } catch (error) {
+    logSoundFailure(`could not play ${url}`, error);
   }
 }
 
 /** playAlert plays the chosen vulnerability tone; the same function backs the preview buttons. */
 export function playAlert(sound: AlertSound = storedAlertSound()) {
   if (sound === "off") return;
+  if (sound === "password") {
+    playPasswordSound();
+    return;
+  }
   const file = FILE_SOUNDS[sound];
   if (file) {
     playFile(file, 0.9);

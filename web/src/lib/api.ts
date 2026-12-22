@@ -837,8 +837,8 @@ export const api = {
     const qs = p.toString();
     return get<Finding[]>(`/exploration/findings${qs ? `?${qs}` : ""}`).then(arr);
   },
-  // High/critical findings recorded after id; the global alert plays a sound on
-  // each new one wherever the operator is.
+  // Findings recorded after id; the global alert plays a sound on any new one
+  // and toasts high/critical ones.
   findingsWatch: (since: number) =>
     get<{ findings: NewSevereFinding[] }>(`/exploration/findings/watch?since=${since}`).then((r) => arr(r.findings)),
   findingsPage: (q: FindingQuery) => {

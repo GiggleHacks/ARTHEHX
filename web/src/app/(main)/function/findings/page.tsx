@@ -47,7 +47,6 @@ import { formatShortDateTime } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { updateQuery } from "@/lib/navigation";
 import { setVisibleInterval } from "@/lib/polling";
-import { playEvent } from "@/lib/sounds/alerts";
 import { statusMeta } from "@/lib/status";
 import type {
   ActiveFindingRetest,
@@ -107,14 +106,6 @@ export default function FindingsPage() {
     dispatch({ type: "viewChanged", view: urlView as FindingView });
   }, [urlView]);
   const view = urlView as FindingView;
-  // Alert tone: a rising total means a finding was recorded while the page sits
-  // open. The unfiltered stats total is used so a filter change cannot sound.
-  const findingTotal = state.stats.data?.total ?? null;
-  const lastTotal = React.useRef<number | null>(null);
-  React.useEffect(() => {
-    if (lastTotal.current !== null && findingTotal !== null && findingTotal > lastTotal.current) playEvent("finding");
-    lastTotal.current = findingTotal;
-  }, [findingTotal]);
   const { filters, flat, asset, grouped, exportDialog, deepen, retest, expandedRow, reports, requests } = state;
   const { severity, status, reportState, verificationStatus, vulnclass, task, sort, search, query } = filters;
   const { page: flatPage, size: flatPageSize } = state.pagination;

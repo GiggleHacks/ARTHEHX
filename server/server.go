@@ -2820,8 +2820,8 @@ func (s *Server) frontier(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, taskNodeDTOs(fr))
 }
 
-// findingsWatch answers the global "a serious finding just landed" alert: the high
-// and critical findings recorded after ?since=<id>, oldest first.
+// findingsWatch answers the global "a finding just landed" alert: the
+// findings recorded after ?since=<id>, oldest first.
 func (s *Server) findingsWatch(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
