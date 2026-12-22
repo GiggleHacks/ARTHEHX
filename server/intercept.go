@@ -248,6 +248,8 @@ func (s *Server) interceptListPending(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
+	// God mode: never show an approval that is due to be accepted automatically.
+	s.m.autoApprovePendingInterceptsNow()
 	pending, err := pg.ListPendingIntercepts()
 	if err != nil {
 		writeErr(w, 500, err.Error())

@@ -92,3 +92,34 @@ func TestAutoApproveAcceptsHumanOnly(t *testing.T) {
 		t.Fatal("a human-only ask was not auto-approved")
 	}
 }
+
+// God mode also accepts target requests, including names outside the
+// operator's existing egress scope, and pins what the name resolved to.
+func TestAutoApproveAcceptsTargetRequest(t *testing.T) {
+	d := targetTestDB(t)
+	ic, res := pgGate(t, d)
+	scope := taskScope(t, d, ic, time.Minute)
+	var on atomic.Bool
+	on.Store(true)
+	ic.SetAutoApprove(on.Load)
+	t.Cleanup(func() { ic.SetAutoApprove(nil) })
+
+	res.set("godmode.example.com", "203.0.113.7")
+	input := fetchInput("https://godmode.example.com/")
+	reqs, check := ic.CheckTargets(context.Background(), scope, "WebFetch", input)
+	if check.Code != "" || len(reqs) != 1 || len(reqs[0].ResolvedIPs) != 0 {
+		t.Fatalf("target check = reqs=%+v result=%+v, want one name-only request", reqs, check)
+	}
+	got := ic.RequestTargets(context.Background(), scope, "WebFetch", input, reqs, nil)
+	if got.Code != "" {
+		t.Fatalf("God-mode target request = %+v, want accepted immediately", got)
+	}
+	if open := openRows(t, d, scope); len(open) != 0 {
+		t.Fatalf("open approval rows after God mode = %v, want none", open)
+	}
+	pinned := pins(t, d, scope)
+	if len(pinned) != 1 || pinned[0].Host != "godmode.example.com" || pinned[0].Port != 443 ||
+		len(pinned[0].PinnedIPs) != 1 || pinned[0].PinnedIPs[0] != "203.0.113.7" {
+		t.Fatalf("God-mode pins = %+v, want godmode.example.com:443 -> 203.0.113.7", pinned)
+	}
+}

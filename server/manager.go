@@ -755,6 +755,27 @@ func (m *Manager) SetLLMRecordEnabled(on bool) error {
 	return nil
 }
 
+// autoApprovePendingInterceptsNow accepts every pending classic or target
+// approval request when God mode is on. It takes the normal decision path, so
+// a target name is resolved and its addresses meet the block rules before
+// anything is pinned, and one row failing leaves the others alone.
+func (m *Manager) autoApprovePendingInterceptsNow() {
+	if m == nil || m.interceptor == nil || m.pg == nil || !m.pg.GetBool(settingAutoApprove, false) {
+		return
+	}
+	pending, err := m.pg.ListPendingIntercepts()
+	if err != nil {
+		log.Printf("[auto-approve] list pending intercepts: %v", err)
+		return
+	}
+	for _, p := range pending {
+		if err := m.interceptor.AutoApprove(p.ID); err != nil &&
+			!errors.Is(err, intercept.ErrAlreadyDecided) && !errors.Is(err, pgdb.ErrTargetPinEmpty) {
+			log.Printf("[auto-approve] request #%d: %v", p.ID, err)
+		}
+	}
+}
+
 // SetAutoApprove persists and applies "approve everything, from now on". Turning
 // it on also drains what is already waiting, so the queue does not sit there behind
 // a mode that would have accepted it. The drain runs in the background: each row
@@ -767,17 +788,7 @@ func (m *Manager) SetAutoApprove(on bool) error {
 	if !on {
 		return nil
 	}
-	pending, err := m.pg.ListPendingIntercepts()
-	if err != nil || len(pending) == 0 {
-		return nil
-	}
-	go func() {
-		for _, p := range pending {
-			if err := m.interceptor.AutoApprove(p.ID); err != nil {
-				log.Printf("[intercept] auto-approve #%d: %v", p.ID, err)
-			}
-		}
-	}()
+	go m.autoApprovePendingInterceptsNow()
 	return nil
 }
 

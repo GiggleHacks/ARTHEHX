@@ -27,7 +27,7 @@ function isUnfinished(status: string): boolean {
 export function TargetGatePostureBanner() {
   const [posture, setPosture] = useState<Posture>({ kind: "loading" });
   const [dismissed, setDismissed] = useState("");
-  const [acting, setActing] = useState<"gate" | "turbo" | null>(null);
+  const [acting, setActing] = useState<"gate" | null>(null);
   const refreshRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -73,28 +73,14 @@ export function TargetGatePostureBanner() {
     }
   }
 
-  async function disableAllTurbo() {
-    if (acting) return;
-    setActing("turbo");
-    try {
-      const { tasks } = await api.tasks(null);
-      const targets = tasks.filter((task) => isUnfinished(task.status) && task.turbo === true);
-      await Promise.all(targets.map((task) => api.setTaskTurbo(task.id, false)));
-    } catch (e) {
-      toast.error(t("Could not change the mode: {error}", { error: (e as Error).message }));
-    } finally {
-      await refreshRef.current?.();
-      setActing(null);
-    }
-  }
-
-  if (posture.kind === "loading" || (posture.kind === "ready" && posture.ungated === 0 && posture.turbo === 0)) {
+  // Turbo is the default working mode on new tasks, so its count is not a
+  // warning; only actual missing target approvals warrant the banner.
+  if (posture.kind === "loading" || (posture.kind === "ready" && posture.ungated === 0)) {
     return null;
   }
   // Dismissal sticks for the exact counts the operator hid; when the posture
   // changes (another task left without approvals, or one was fixed) it returns.
-  const signature =
-    posture.kind === "ready" ? `${posture.ungated}:${posture.optedOut}:${posture.turbo}` : "unavailable";
+  const signature = posture.kind === "ready" ? `${posture.ungated}:${posture.optedOut}` : "unavailable";
   if (dismissed === signature) return null;
 
   return (
@@ -102,43 +88,23 @@ export function TargetGatePostureBanner() {
       role="alert"
       className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-amber-500/40 border-b bg-amber-500/10 px-4 py-1.5 text-amber-900 text-xs dark:text-amber-200"
     >
-      {posture.kind === "unavailable" ? (
+      {posture.kind === "unavailable" && (
         <span>{t("Target-gate status is unavailable. Check task settings before proceeding.")}</span>
-      ) : (
-        <>
-          {posture.ungated > 0 && (
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              {t(
-                "Target approvals are off for {count} unfinished tasks ({optOut} explicit opt-outs). Other network controls apply separately.",
-                {
-                  count: posture.ungated,
-                  optOut: posture.optedOut,
-                },
-              )}
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => void enableAllTargetGates()}
-                disabled={acting !== null}
-              >
-                {acting === "gate" && <Loader2Icon data-icon="inline-start" className="animate-spin" />}
-                {t("Turn on target gate")}
-              </Button>
-            </span>
+      )}
+      {posture.kind === "ready" && posture.ungated > 0 && (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          {t(
+            "Target approvals are off for {count} unfinished tasks ({optOut} explicit opt-outs). Other network controls apply separately.",
+            {
+              count: posture.ungated,
+              optOut: posture.optedOut,
+            },
           )}
-          {posture.turbo > 0 && (
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              {t(
-                "Turbo mode accepts approvals automatically for {count} unfinished tasks. Block rules and other network controls still apply.",
-                { count: posture.turbo },
-              )}
-              <Button size="xs" variant="outline" onClick={() => void disableAllTurbo()} disabled={acting !== null}>
-                {acting === "turbo" && <Loader2Icon data-icon="inline-start" className="animate-spin" />}
-                {t("Turn off Turbo")}
-              </Button>
-            </span>
-          )}
-        </>
+          <Button size="xs" variant="outline" onClick={() => void enableAllTargetGates()} disabled={acting !== null}>
+            {acting === "gate" && <Loader2Icon data-icon="inline-start" className="animate-spin" />}
+            {t("Turn on target gate")}
+          </Button>
+        </span>
       )}
       <Link prefetch={false} href="/function/tasks" className="font-medium underline underline-offset-2">
         {t("View tasks")}

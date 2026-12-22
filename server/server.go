@@ -409,6 +409,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	go s.discoverEmptyMCPsOnStartup()
 	m.SetTerminalHook(s.releaseFinishedTaskSandbox)
 	s.restoreTaskRuntimes()
+	if m.pg != nil && m.pg.GetBool(settingAutoApprove, false) {
+		s.m.autoApprovePendingInterceptsNow()
+		s.approveAllPendingScopes()
+	}
 	s.startStaleSandboxReap()
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
@@ -2711,30 +2715,20 @@ func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, ts)
 }
 
-// taskScopeApprovePending promotes every unapproved egress scope row of one task
-// in a single click, from the global approval alert: each row takes the operator
-// add path (AddOperatorScope), so addresses are canonicalized there exactly as a
-// banner click does. Rows another operator approved meanwhile are skipped, and one
-// failing row does not stop the rest.
-func (s *Server) taskScopeApprovePending(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.m.Task(r.PathValue("id"))
-	if !ok {
-		writeErr(w, 404, "task not found")
-		return
-	}
+// approvePendingScopesForTask promotes every pending egress scope row of one
+// task using the operator add path. It returns the number approved and the
+// values that could not be saved.
+func (s *Server) approvePendingScopesForTask(taskID int64) (int, []string, error) {
 	as := s.m.Assets()
 	if as == nil {
-		writeErr(w, 503, "asset store not enabled")
-		return
+		return 0, []string{}, fmt.Errorf("asset store not enabled")
 	}
-	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	rows, err := as.PendingScopeRows(taskID)
 	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
+		return 0, []string{}, err
 	}
 	approved := 0
-	var failures []string
+	failures := []string{}
 	for _, row := range rows {
 		value := ""
 		switch row.Kind {
@@ -2756,8 +2750,70 @@ func (s *Server) taskScopeApprovePending(w http.ResponseWriter, r *http.Request)
 		}
 		approved++
 	}
-	if err := s.m.refreshTaskCompanies(t); err != nil {
-		log.Printf("[tasks] refresh companies of task %s: %v", t.ID, err)
+	if t, ok := s.m.Task(strconv.FormatInt(taskID, 10)); ok {
+		if err := s.m.refreshTaskCompanies(t); err != nil {
+			log.Printf("[tasks] refresh companies of task %s: %v", t.ID, err)
+		}
+	}
+	return approved, failures, nil
+}
+
+// approveAllPendingScopes drains every pending scope row when God mode
+// ("approve everything, from now on") is enabled. New rows are approved as
+// they are written; this covers rows that existed before the switch was turned
+// on (and any restored state that still carries unapproved rows).
+func (s *Server) approveAllPendingScopes() int {
+	if s.m == nil || s.m.pg == nil {
+		return 0
+	}
+	as := s.m.Assets()
+	if as == nil {
+		return 0
+	}
+	ids, err := as.PendingScopeTaskIDs()
+	if err != nil {
+		log.Printf("[auto-approve] list pending task scopes: %v", err)
+		return 0
+	}
+	total := 0
+	for _, id := range ids {
+		approved, failures, err := s.approvePendingScopesForTask(id)
+		if err != nil {
+			log.Printf("[auto-approve] task %d pending scopes: %v", id, err)
+			continue
+		}
+		total += approved
+		if len(failures) > 0 {
+			log.Printf("[auto-approve] task %d could not approve scope entries: %s", id, strings.Join(failures, ", "))
+		}
+	}
+	if total > 0 {
+		log.Printf("[auto-approve] approved %d pending scope entries", total)
+	}
+	return total
+}
+
+// taskScopeApprovePending promotes every unapproved egress scope row of one task
+// in a single click, from the global approval alert: each row takes the operator
+// add path (AddOperatorScope), so addresses are canonicalized there exactly as a
+// banner click does. Rows another operator approved meanwhile are skipped, and one
+// failing row does not stop the rest.
+func (s *Server) taskScopeApprovePending(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	as := s.m.Assets()
+	if as == nil {
+		writeErr(w, 503, "asset store not enabled")
+		return
+	}
+	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
+	approved, failures, err := s.approvePendingScopesForTask(taskID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
 	}
 	writeJSON(w, 200, map[string]any{"approved": approved, "failed": failures})
 }
@@ -2769,6 +2825,10 @@ func (s *Server) scopePendingSummary(w http.ResponseWriter, r *http.Request) {
 	if as == nil {
 		writeJSON(w, 200, map[string]any{"tasks": []any{}})
 		return
+	}
+	// God mode: clear anything still waiting before this poll can show it.
+	if s.m.pg != nil && s.m.pg.GetBool(settingAutoApprove, false) {
+		s.approveAllPendingScopes()
 	}
 	tasks, err := as.PendingScopeTasks(3)
 	if err != nil {
@@ -4822,6 +4882,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if err := s.m.SetAutoApprove(*req.AutoApprove); err != nil {
 			writeErr(w, 500, err.Error())
 			return
+		}
+		if *req.AutoApprove {
+			// God mode also clears every scope approval already waiting.
+			s.approveAllPendingScopes()
 		}
 	}
 	// The browser MCP step of a capture toggle. The flag is saved even when it

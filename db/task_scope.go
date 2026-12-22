@@ -213,6 +213,23 @@ func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip st
 	if ts.Kind == "" {
 		return nil
 	}
+	// God mode ("approve everything, from now on"): a standing operator
+	// approval covers scope rows as they are written, not only when someone
+	// clicks the banner. Store the row exactly as an operator add would, so it
+	// opens task egress and target-gate grants immediately.
+	if autoApproveAllEnabled(s.scopeQuerier()) {
+		ts.Source = "manual"
+		ts.ApprovedByOperator = true
+		ts.Expanded = false
+		if ts.Kind == "ip" {
+			if promoted, err := promoteSingleHostIP(s.execer(), taskID, ts.Net, "manual"); err != nil {
+				return err
+			} else if promoted {
+				return nil
+			}
+		}
+		return s.upsertTaskScope(ts)
+	}
 	ts.Source = "auto"
 	promote, err := s.shouldTurboPromote(taskID, ts)
 	if err != nil {
@@ -343,6 +360,12 @@ WHERE task_id=$1
 func (s *AssetStore) addScopeInternal(taskID int64, kind, value, reason, source string, approvedByOperator, allowTurbo bool) (TaskScope, error) {
 	if source == "" {
 		source = "agent"
+	}
+	// God mode is an operator standing approval, so every agent/scope request
+	// becomes a normal operator scope row (real egress, no pending banner).
+	if !approvedByOperator && allowTurbo && autoApproveAllEnabled(s.scopeQuerier()) {
+		approvedByOperator = true
+		source = "manual"
 	}
 	ts := TaskScope{TaskID: taskID, Kind: kind, Source: source, Reason: reason, ApprovedByOperator: approvedByOperator}
 	if taskID <= 0 {
@@ -719,6 +742,23 @@ type PendingScopeTask struct {
 // rows never do, so approving one would only hide the row.
 const approvableScopeKinds = `('company','root_domain','subdomain','ip','cidr')`
 
+// settingAutoApproveAll is the settings key of the standing "approve
+// everything, from now on" switch. It is read from the same querier as the
+// scope write, so it applies on the next row without a server round trip.
+const settingAutoApproveAll = "auto_approve"
+
+func autoApproveAllEnabled(q scopeQuerier) bool {
+	if q == nil {
+		return false
+	}
+	var value string
+	if err := q.QueryRow(`SELECT value FROM settings WHERE key=$1`, settingAutoApproveAll).Scan(&value); err != nil {
+		return false
+	}
+	value = strings.TrimSpace(value)
+	return value == "true" || value == "1"
+}
+
 // PendingScopeTasks lists, per active task (created, queued or running and not
 // paused), how many egress scope rows still await an operator, with a few labels
 // for the alert. Newest task first. Finished and paused tasks are not blocking an
@@ -761,6 +801,30 @@ ORDER BY ts.task_id DESC`)
 			p.Samples = p.Samples[:sampleLimit]
 		}
 		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PendingScopeTaskIDs lists every non-deleted task with at least one pending
+// approvable egress scope row, for the standing auto-approval drain.
+func (s *AssetStore) PendingScopeTaskIDs() ([]int64, error) {
+	rows, err := s.scopeQuerier().Query(`
+SELECT DISTINCT ts.task_id
+FROM task_scope ts
+JOIN tasks t ON t.id=ts.task_id AND t.deleted_at IS NULL
+WHERE NOT ts.approved_by_operator AND ts.kind IN ` + approvableScopeKinds + `
+ORDER BY ts.task_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
 	}
 	return out, rows.Err()
 }

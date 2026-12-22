@@ -214,6 +214,28 @@ func (i *Interceptor) RequestTargets(ctx context.Context, scope TargetScope, too
 		}
 		return res
 	}
+	// God mode ("approve everything, from now on"): accept every open target
+	// request now, including a merged human-only ask, by the same decision a
+	// click takes. It runs before Turbo so an operator's standing approval is
+	// not limited to targets already inside the operator's egress scope.
+	autoApproveOn := i.autoApproveWired() && i.autoApproveOn()
+	if autoApproveOn {
+		for _, w := range waiters {
+			if w.id == 0 {
+				continue
+			}
+			err := i.autoAccept(w.id)
+			switch {
+			case err == nil, errors.Is(err, ErrAlreadyDecided):
+			case errors.Is(err, ErrTargetAddressBlocked):
+				return blocked(w, TargetRuleBlocked, blockedAddressReason(w.target))
+			case errors.Is(err, db.ErrTargetPinEmpty):
+				return blocked(w, TargetResolveFailed, unresolvedNameReason(w.target))
+			default:
+				return blocked(w, TargetGateUnavailable, err.Error())
+			}
+		}
+	}
 	// Turbo: the open requests of a task in Turbo mode are accepted now, by the
 	// decision a click takes. A request it does not decide (a merged human-only
 	// ask, or the mode switched off in between) is waited on as usual.
@@ -243,7 +265,7 @@ func (i *Interceptor) RequestTargets(ctx context.Context, scope TargetScope, too
 		}
 	}
 	if scope.WaitBound <= 0 {
-		if turboOn && i.targetsAllowed(waiters) {
+		if (autoApproveOn || turboOn) && i.targetsAllowed(waiters) {
 			return res
 		}
 		return blocked(waiters[0], TargetApprovalPending, "this call does not wait for approvals; the request stays open")
