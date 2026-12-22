@@ -215,10 +215,32 @@ func urlHosts(authority string) []string {
 		}
 		return s
 	}
-	out := []string{host(authority)}
-	if i := strings.IndexAny(authority, shellMeta); i >= 0 {
-		out = append(out, host(authority[:i]), host(strings.ReplaceAll(authority, `\`, "")))
+	add := func(out []string, h string) []string {
+		if h == "" {
+			return out
+		}
+		for _, seen := range out {
+			if seen == h {
+				return out
+			}
+		}
+		return append(out, h)
 	}
+	i := strings.IndexAny(authority, shellMeta)
+	if i < 0 {
+		return add(nil, host(authority))
+	}
+	var out []string
+	// A backslash before a dot is a regex escape (grep/sed/rg patterns such as
+	// https://name\.example\.com/), not a shell character that ends the host.
+	// Reading the authority up to that backslash would turn the first label
+	// into a separate host the command never names (and never resolves).
+	escapedDot := authority[i] == '\\' && i+1 < len(authority) && authority[i+1] == '.'
+	if !escapedDot {
+		out = add(out, host(authority))
+		out = add(out, host(authority[:i]))
+	}
+	out = add(out, host(strings.ReplaceAll(authority, `\`, "")))
 	return out
 }
 

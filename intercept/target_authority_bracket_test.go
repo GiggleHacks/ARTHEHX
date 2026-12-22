@@ -26,3 +26,15 @@ func TestBracketedAuthorityMustBeAnAddressLiteral(t *testing.T) {
 		t.Fatalf("expected only host.example:443, got %v", got)
 	}
 }
+
+// A grep/rg/sed URL pattern escapes the dots so the shell string is not a
+// connection. The escaped first label must not be read as its own host: a
+// name-only approval for it can never resolve and leaves the user stuck with
+// a refused approval while the real target is already approved.
+func TestRegexEscapedDotsDoNotReadPrefixHost(t *testing.T) {
+	cmd := `cd /workspace/i208; grep -oE 'https://capricho\.abril\.com\.br/wp-includes/[^"'"'"' ]+' home.html | sort -u | head -30`
+	got := ExtractTargets("Bash", bashInput(cmd))
+	if len(got) != 1 || got[0].Host != "capricho.abril.com.br" || got[0].Port != 443 || got[0].Kind != TargetDomain {
+		t.Fatalf("expected only capricho.abril.com.br:443, got %v", got)
+	}
+}
